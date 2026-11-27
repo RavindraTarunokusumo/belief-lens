@@ -22,8 +22,9 @@ before(async () => {
     entryPoints: [path.join(root, 'extension', 'src', 'ui', 'index.js')],
     bundle: true,
     format: 'esm',
+    target: 'chrome120', // same as scripts/build.mjs (keeps esbuild's binary loader off Uint8Array.fromBase64)
     write: false,
-    loader: { '.svg': 'text', '.css': 'text' },
+    loader: { '.svg': 'text', '.css': 'text', '.woff2': 'binary' },
     logLevel: 'silent',
   });
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-ui-'));
@@ -111,7 +112,7 @@ test('full flow: analyze -> streamed TL;DR -> run all -> partial render -> done;
   assert.match(q('.tldr').textContent, /^A neutral/, 'partial TL;DR rendered while streaming');
   handlers.triage.onDelta({ text: text.slice(70) });
   handlers.triage.onDone({ result: tri, usage: {}, latencyMs: 400, ttftMs: 100 });
-  assert.equal(q('.badge').textContent, 'Analysis');
+  assert.equal(q('.card .tag').textContent, 'Analysis');
   assert.equal(q('.tldr').textContent, tri.tldr);
   assert.ok(!/rhetoric_density|\b7\b/.test(q('.card').textContent), 'hidden scores are never shown');
   assert.equal(q('.controls').hidden, false);
@@ -140,7 +141,16 @@ test('full flow: analyze -> streamed TL;DR -> run all -> partial render -> done;
   assert.match(drawer.textContent, /Shocking Hook/);
   assert.match(drawer.textContent, /Deep/, 'tier badge when escalated');
   assert.ok(drawer.querySelector('.status.streaming'));
-  assert.ok(shadow().querySelectorAll('.drawer')[1].querySelector('.shimmer'), 'skeleton before first content');
+  // Run All opens only the first analysis; the others stream as collapsed rows with live status.
+  const fsDrawer = shadow().querySelectorAll('.drawer')[1];
+  assert.equal(drawer.querySelector('.drawer-toggle').getAttribute('aria-expanded'), 'true');
+  assert.equal(fsDrawer.hidden, false);
+  assert.equal(fsDrawer.querySelector('.drawer-toggle').getAttribute('aria-expanded'), 'false');
+  assert.ok(fsDrawer.querySelector('.status.streaming'), 'collapsed row still shows live status');
+  assert.ok(!calls.telemetry.includes('module_open:fact_spin'), 'no click-through recorded until the user opens it');
+  fsDrawer.querySelector('.drawer-toggle').click();
+  assert.ok(calls.telemetry.includes('module_open:fact_spin'));
+  assert.ok(fsDrawer.querySelector('.shimmer'), 'skeleton before first content once opened');
 
   // malformed partial garbage must never throw
   handlers.modules.fact_spin.onDelta({ text: '{"facts":[{"statement":42,"evidence_type":{}}],"spin":"nope"' });
@@ -154,6 +164,8 @@ test('full flow: analyze -> streamed TL;DR -> run all -> partial render -> done;
   assert.match(drawer.querySelector('.meta').textContent, /1,200 in \(800 cached\).*90 out.*\$0\.0004.*1\.5s/);
   assert.ok(drawer.querySelector('.cite'), 'found quote renders a jump chip');
   assert.match(shadow().querySelector('.controls .btn.primary').textContent, /Run remaining 0|Running all 5/);
+  assert.equal(q('.controls .count').textContent, '1/5', 'progress counter tracks completed modules');
+  assert.ok(drawer.classList.contains('flash'), 'newly completed row gets the --o50 feedback flash');
 
   // errors render inline with friendly copy and a retry button
   handlers.modules.omissions.onError({ code: 'budget_exceeded', message: 'x' });

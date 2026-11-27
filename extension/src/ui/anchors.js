@@ -128,27 +128,25 @@ export function locateQuote(root, quote) {
   }
 }
 
-function hexToRgba(hex, a) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-  if (!m) return `rgba(79,91,213,${a})`;
-  const n = parseInt(m[1], 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
+// DESIGN.md: in-page highlights always use the Signal Orange scale (--o100 fill, --o500 rule),
+// whatever module made them, so marks read as one system on any host page.
+const MARK_BASE = [
+  'background:#FFE3CA',
+  'border-bottom:2px solid #F2711C',
+  'color:#111111', // explicit ink: inherited light text on a dark page would vanish on the peach fill
+  'border-radius:2px',
+  'padding:0',
+  'margin:0',
+  'transition:background-color .5s ease-out,box-shadow .5s ease-out',
+].join(';');
+const MARK_FLASH = `${MARK_BASE};background:#FDBA74;box-shadow:0 0 0 3px #FFE3CA`;
 
-function markStyle(color) {
-  return [
-    `background:${hexToRgba(color, 0.2)}`,
-    `border-bottom:2px solid ${hexToRgba(color, 0.65)}`,
-    'color:inherit',
-    'border-radius:2px',
-    'padding:0',
-    'margin:0',
-    'transition:background-color .3s ease',
-  ].join(';');
+function markStyle() {
+  return MARK_BASE;
 }
 
 /** Wrap each text-node fragment of a located match in its own <mark>. */
-function wrapSegments(doc, segments, { module = '', color = '#4f5bd5', label = '' } = {}) {
+function wrapSegments(doc, segments, { module = '', label = '' } = {}) {
   const marks = [];
   for (const { node, start, end } of segments) {
     const parent = node.parentNode;
@@ -159,8 +157,7 @@ function wrapSegments(doc, segments, { module = '', color = '#4f5bd5', label = '
     const after = v.slice(end);
     const mark = doc.createElement('mark');
     mark.setAttribute(MARK_ATTR, module || 'true');
-    mark.setAttribute('style', markStyle(color));
-    mark.dataset && (mark.dataset.beliefLensColor = color);
+    mark.setAttribute('style', markStyle());
     if (label) mark.setAttribute('title', label);
     mark.appendChild(doc.createTextNode(mid));
     if (before) parent.insertBefore(doc.createTextNode(before), node);
@@ -175,7 +172,7 @@ function wrapSegments(doc, segments, { module = '', color = '#4f5bd5', label = '
 /**
  * Find `quote` under `root` and wrap it in <mark data-belief-lens="<module>">.
  * Returns { marks, fuzzy } or null when not found.
- * opts: { module, color, label }
+ * opts: { module, label } (marks are always Signal Orange)
  */
 export function findQuote(root, quote, opts = {}) {
   try {
@@ -254,9 +251,8 @@ export function scrollToMarks(marks) {
       first.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
     }
     for (const m of marks) {
-      const color = (m.dataset && m.dataset.beliefLensColor) || '#4f5bd5';
-      const base = markStyle(color);
-      m.setAttribute('style', `${base};background:${hexToRgba(color, 0.55)};box-shadow:0 0 0 3px ${hexToRgba(color, 0.3)}`);
+      const base = markStyle();
+      m.setAttribute('style', MARK_FLASH);
       setTimeout(() => {
         try {
           m.setAttribute('style', base);

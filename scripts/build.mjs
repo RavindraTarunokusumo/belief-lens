@@ -14,7 +14,7 @@ const common = {
   bundle: true,
   target: 'chrome120',
   platform: 'browser',
-  loader: { '.svg': 'text', '.css': 'text' },
+  loader: { '.svg': 'text', '.css': 'text', '.woff2': 'binary' },
   minify,
   sourcemap: false,
   logLevel: 'info',
@@ -41,6 +41,16 @@ function copyStatic() {
   cpSync(p('extension/manifest.json'), p('dist/extension/manifest.json'));
   cpSync(p('extension/options.html'), p('dist/extension/options.html'));
   cpSync(p('extension/icons'), p('dist/extension/icons'), { recursive: true });
+  // Fonts are bundled into content.js (ui/fonts.js); ship their SIL OFL licenses alongside.
+  mkdirSync(p('dist/extension/licenses'), { recursive: true });
+  for (const [pkg, name] of [
+    ['@fontsource-variable/geist', 'Geist'],
+    ['@fontsource/instrument-serif', 'InstrumentSerif'],
+    ['@fontsource-variable/jetbrains-mono', 'JetBrainsMono'],
+  ]) {
+    const lic = p('node_modules', pkg, 'LICENSE');
+    if (existsSync(lic)) cpSync(lic, p('dist/extension/licenses', `${name}-OFL.txt`));
+  }
 }
 
 rmSync(p('dist'), { recursive: true, force: true });

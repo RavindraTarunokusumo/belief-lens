@@ -36,6 +36,17 @@ Dev harness (no extension install needed): open <http://127.0.0.1:8787/dev/> —
 
 Modules: **De-Hyped Core Claim**, **Fact vs. Spin Split**, **Assumption X-Ray**, **Omission Radar**, **Rhetorical Pinpointing** (in-page highlights for articles, timestamp chips for videos).
 
+## Design
+
+The overlay and options page follow [`DESIGN.md`](DESIGN.md):
+- **Surfaces and ink:** warm paper surfaces, 1px hairlines and charcoal ink.
+- **Colour:** one Signal Orange family carries attention, live state, progress and in-page highlights. Modules are told apart by 8×8 swatches in the tonal categorical palette, not a rainbow.
+- **Type:** Instrument Serif for titles and the TL;DR, Geist for UI and prose, JetBrains Mono for numbers and timestamps.
+
+The fonts are bundled latin subsets, registered on `document.fonts` under private `BL …` names. Chrome ignores `@font-face` inside a shadow root, and the private names mean the overlay never touches a host page's own fonts. Their SIL OFL licenses ship in `dist/extension/licenses/`.
+
+The panel is light-only, because DESIGN.md defines no dark palette. *Run All* opens only the first analysis it starts; the others stream as collapsed rows with live status and a progress count.
+
 ## Configuration — `config/models.json`
 
 The only place model IDs live.

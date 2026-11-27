@@ -157,8 +157,10 @@ YouTube watch page (`/watch?v=`): label `Transcript ready` once caption tracks a
 ### Build (feat/extension) — `scripts/build.mjs`
 esbuild → `dist/extension/` (load-unpacked dir): `manifest.json`, `background.js` (esm), `content.js` (iife),
 `yt-main.js` (MAIN world, iife), `options.html/js`, `icons/*.png`. Also `dist/dev/chrome-shim.js` (iife).
-Loaders: `.svg` → `text`, `.css` → `text` (the UI imports Phosphor SVGs from
-`@phosphor-icons/core/assets/duotone/<name>-duotone.svg` and its stylesheet as strings).
+Loaders: `.svg` → `text`, `.css` → `text`, `.woff2` → `binary` (the UI imports Phosphor SVGs from
+`@phosphor-icons/core/assets/bold/<name>-bold.svg` and its stylesheet as strings; `ui/fonts.js` bundles the
+DESIGN.md typefaces and registers them on `document.fonts` as private `BL …` families, since `@font-face`
+is ignored inside a shadow root). Visual language: `DESIGN.md`.
 
 ### Dev harness (browser QA without loading the extension)
 The server serves `dev/` at `/dev/*` and `dist/` at `/dist/*` when `server.serveDevPages` is true.

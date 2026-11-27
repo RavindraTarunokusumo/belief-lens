@@ -103,9 +103,10 @@ const objs = (v) => list(v).filter((x) => x && typeof x === 'object' && !Array.i
 
 // ---------- shared pieces ----------
 
-function chip(text, cls = '', accent) {
+/** DESIGN.md micro tag. cls: '' (warm: --o50 / --o900) or 'grey' (--sunk / --mute). */
+function chip(text, cls = '') {
   if (!text) return null;
-  return h('span', { class: `chip ${cls}`.trim(), style: accent ? `--accent:${accent}` : null, text });
+  return h('span', { class: `tag ${cls}`.trim(), text });
 }
 
 function label(text) {
@@ -216,7 +217,7 @@ function renderCoreClaim(d, ctx) {
       : null,
     claim ? [label('Stated neutrally'), h('p', { class: 'claim', text: claim })] : null,
     removed.length
-      ? [label('Framing removed'), h('div', { class: 'chips' }, removed.map((r) => chip(truncate(r, 48), 'chip-muted')))]
+      ? [label('Framing removed'), h('div', { class: 'chips' }, removed.map((r) => chip(truncate(r, 48), 'grey')))]
       : null,
   );
 }
@@ -233,7 +234,7 @@ function renderFactSpin(d, ctx) {
       'div',
       { class: 'item' },
       h('p', { class: 'item-text', text: str(it.statement) }),
-      group === 'facts' ? chip(enumLabel('evidence', it.evidence_type, ctx.done), 'chip-type') : chip(enumLabel('spin', it.spin_type, ctx.done), 'chip-type'),
+      group === 'facts' ? chip(enumLabel('evidence', it.evidence_type, ctx.done), 'grey') : chip(enumLabel('spin', it.spin_type, ctx.done)),
       citation(it.anchor, ctx),
     );
 
@@ -271,13 +272,14 @@ function renderAssumptions(d, ctx) {
       ? group(
           'Premises it leans on',
           'Unstated, but needed for the conclusion',
-          items.map((a) =>
+          items.map((a, i) =>
             h(
               'div',
               { class: 'card-sm' },
-              chip(enumLabel('category', a.category, ctx.done), 'chip-type'),
+              h('span', { class: 'idx', 'aria-hidden': 'true', text: String(i + 1).padStart(2, '0') }),
+              chip(enumLabel('category', a.category, ctx.done)),
               h('p', { class: 'item-text strong', text: str(a.premise) }),
-              str(a.why_needed) ? h('p', { class: 'why' }, h('span', { class: 'why-k', text: 'Why it matters  ' }), str(a.why_needed)) : null,
+              str(a.why_needed) ? h('p', { class: 'why' }, h('span', { class: 'why-k', text: 'Why it matters: ' }), str(a.why_needed)) : null,
               citation(a.anchor, ctx),
             ),
           ),
@@ -337,7 +339,7 @@ function renderRhetoric(d, ctx) {
   return h(
     'div',
     { class: 'stack' },
-    tone ? h('p', { class: 'tone' }, h('span', { class: 'tone-k', text: 'Overall tone' }), h('span', { class: 'tone-v', text: tone })) : null,
+    tone ? h('dl', { class: 'facts tone' }, h('dt', { text: 'Overall tone' }), h('dd', { text: tone })) : null,
     items.length
       ? group(
           'Techniques in use',
@@ -346,7 +348,7 @@ function renderRhetoric(d, ctx) {
             h(
               'div',
               { class: 'item' },
-              chip(enumLabel('technique', t.technique, ctx.done), 'chip-type'),
+              chip(enumLabel('technique', t.technique, ctx.done)),
               str(t.explanation) ? h('p', { class: 'item-text', text: str(t.explanation) }) : null,
               citation(t.anchor, ctx),
             ),

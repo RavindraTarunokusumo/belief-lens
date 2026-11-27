@@ -5,6 +5,7 @@
 import { MODULES, CONTENT_TYPES } from '../../../shared/schemas.js';
 import css from './styles.css';
 import { icon } from './icons.js';
+import { ensureFonts } from './fonts.js';
 import { h, clear, renderModule, techniqueLabel } from './render.js';
 import { parsePartialJson } from './partial-json.js';
 import { clearHighlights, ensureMarks, forgetRegistry, HOST_ATTR } from './anchors.js';
@@ -45,16 +46,19 @@ function formatCost(c) {
   return `$${n < 0.01 ? n.toFixed(4) : n.toFixed(3)}`;
 }
 
-function usageLine(mod) {
+/** Key-value rows for a finished module (DESIGN.md `.facts`): tokens, cost, time, tier. */
+function usageFacts(mod) {
   const u = isObj(mod.usage) ? mod.usage : {};
-  const parts = [];
-  if (u.promptTokens != null) {
-    parts.push(`${nf(u.promptTokens)} in${u.cachedTokens ? ` (${nf(u.cachedTokens)} cached)` : ''}`);
-  }
-  if (u.completionTokens != null) parts.push(`${nf(u.completionTokens)} out`);
-  if (u.costUsd != null) parts.push(formatCost(u.costUsd));
-  if (Number.isFinite(mod.latencyMs)) parts.push(`${(mod.latencyMs / 1000).toFixed(1)}s`);
-  return parts.length ? `${parts.join(' · ')}` : '';
+  const rows = [];
+  const tok = [];
+  if (u.promptTokens != null) tok.push(`${nf(u.promptTokens)} in${u.cachedTokens ? ` (${nf(u.cachedTokens)} cached)` : ''}`);
+  if (u.completionTokens != null) tok.push(`${nf(u.completionTokens)} out`);
+  if (tok.length) rows.push(['Tokens', tok.join(' · ')]);
+  if (u.costUsd != null) rows.push(['Cost', formatCost(u.costUsd)]);
+  if (Number.isFinite(mod.latencyMs)) rows.push(['Time', `${(mod.latencyMs / 1000).toFixed(1)}s`]);
+  const tier = mod.meta && mod.meta.tier;
+  if (tier === 'high' || tier === 'low') rows.push(['Model', `${tier === 'high' ? 'High' : 'Low'} tier${mod.meta.escalated ? ' · escalated' : ''}`]);
+  return rows;
 }
 
 const freshMod = () => ({
@@ -142,6 +146,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   }
 
   // ---------- static DOM ----------
+  ensureFonts(document);
   const host = document.createElement('div');
   host.setAttribute(HOST_ATTR, '1');
   host.setAttribute('style', HOST_STYLE);
@@ -161,37 +166,38 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     { class: 'pill', type: 'button', 'aria-expanded': 'false', onclick: () => showPanel(true) },
     pillIconHolder,
     pillLabel,
+    h('span', { class: 'pill-dot', 'aria-hidden': 'true' }),
   );
 
   // panel header
   const brandMark = h('span', { class: 'brand-mark', 'aria-hidden': 'true' });
   brandMark.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/><path d="M7.7 10.2a3 3 0 0 1 2.8-2.7" opacity=".75"/></svg>';
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+    '<circle cx="7" cy="7" r="5"/><path d="M10.8 10.8 14.5 14.5"/></svg>';
   const minBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Minimize', 'aria-label': 'Minimize Belief Lens', onclick: () => showPanel(false) }, icon('minus'));
   const closeBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Close', 'aria-label': 'Close Belief Lens', onclick: () => dismiss() }, icon('x'));
   const header = h(
     'header',
     { class: 'panel-head' },
-    h('div', { class: 'brand' }, brandMark, h('span', { text: 'Belief Lens' })),
+    h('div', { class: 'brand' }, brandMark, h('span', { class: 'wordmark', text: 'Belief Lens' })),
     h('div', { class: 'head-actions' }, minBtn, closeBtn),
   );
 
   // intro (stage 0 inside the panel)
-  const introKicker = h('span', { class: 'kicker' });
+  const introKicker = h('span', { class: 'tag grey kicker', style: '--i:0' });
   const analyzeBtn = h(
     'button',
-    { class: 'btn primary big', type: 'button', onclick: () => startTriage() },
-    icon('sparkle'),
-    h('span', { text: 'Analyze Page' }),
+    { class: 'btn primary big', type: 'button', style: '--i:3', onclick: () => startTriage() },
+    h('span', { text: 'Analyze page' }),
   );
   const intro = h(
     'section',
     { class: 'intro' },
     introKicker,
-    h('p', { class: 'lede', text: 'A reading companion for how this piece is built: its framing, its premises, and what it leaves out.' }),
+    h('h2', { class: 'intro-title', style: '--i:1', text: 'How is this piece built?' }),
+    h('p', { class: 'lede', style: '--i:2', text: 'A reading companion for framing, unstated premises and what a piece leaves out. It maps structure; it does not judge who is right.' }),
     analyzeBtn,
-    h('p', { class: 'fine', text: 'Nothing is sent anywhere until you press the button. It maps structure and framing; it does not judge who is right.' }),
+    h('p', { class: 'fine', style: '--i:4' }, h('b', { text: 'Nothing is sent' }), ' until you press the button.'),
   );
 
   // stage 1 card
@@ -199,7 +205,10 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
 
   // control bar
   const runAllBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => runAll() });
-  const hintEl = h('p', { class: 'hint' });
+  const hintEl = h('p', { class: 'hint', 'aria-live': 'polite' });
+  const railFill = h('span', { class: 'rail-fill' });
+  const countEl = h('output', { class: 'count' });
+  const progressEl = h('div', { class: 'progress', title: 'Analyses complete' }, h('span', { class: 'rail', 'aria-hidden': 'true' }, railFill), countEl);
   const mpills = {};
   const pillsWrap = h('div', { class: 'pills', role: 'group', 'aria-label': 'Analyses' });
   for (const m of MODULES) {
@@ -216,35 +225,35 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
         onmouseleave: () => setHint(null),
         onblur: () => setHint(null),
       },
-      icon(m.icon),
+      h('span', { class: 'sw', 'aria-hidden': 'true' }),
       h('span', { class: 'mpill-label', text: m.short }),
       h('span', { class: 'mpill-state' }),
     );
     mpills[m.id] = btn;
     pillsWrap.appendChild(btn);
   }
-  const controls = h('section', { class: 'controls', hidden: true }, runAllBtn, pillsWrap, hintEl);
+  const controls = h('section', { class: 'controls', hidden: true }, runAllBtn, pillsWrap, h('div', { class: 'ctl-foot' }, hintEl, progressEl));
 
   // drawers
   const drawersEl = h('section', { class: 'drawers', hidden: true });
   const drawers = {};
-  for (const m of MODULES) {
+  MODULES.forEach((m, i) => {
     const statusEl = h('span', { class: 'status' });
     const tierSlot = h('span', { class: 'tier-slot' });
     const toggle = h(
       'button',
       { class: 'drawer-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => toggleDrawer(m.id) },
-      h('span', { class: 'drawer-ico' }, icon(m.icon)),
+      h('span', { class: 'sw', 'aria-hidden': 'true' }),
       h('span', { class: 'drawer-title' }, h('span', { class: 't', text: m.label }), tierSlot),
       statusEl,
       icon('caret-down', 'caret'),
     );
     const content = h('div', { class: 'drawer-content' });
     const bodyWrap = h('div', { class: 'drawer-body' }, h('div', { class: 'drawer-inner' }, content));
-    const el = h('article', { class: 'drawer', style: `--accent:${m.accent}`, hidden: true }, h('div', { class: 'drawer-head' }, toggle), bodyWrap);
+    const el = h('article', { class: 'drawer', style: `--accent:${m.accent};--i:${i}`, hidden: true }, h('div', { class: 'drawer-head' }, toggle), bodyWrap);
     drawers[m.id] = { el, toggle, statusEl, tierSlot, content, bodyWrap };
     drawersEl.appendChild(el);
-  }
+  });
 
   const foot = h('p', { class: 'foot', hidden: true, text: 'Describes framing and structure, not verdicts. Read the source and decide for yourself.' });
   const live = h('div', { class: 'sr-only', 'aria-live': 'polite' });
@@ -340,14 +349,14 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
         'div',
         { class: 'card-top' },
         h('span', { class: 'eyebrow', text: 'At a glance' }),
-        type ? h('span', { class: 'badge', text: type }) : running ? h('span', { class: 'shimmer', style: 'width:96px;height:20px;border-radius:999px' }) : null,
+        type ? h('span', { class: 'tag', text: type }) : running ? h('span', { class: 'shimmer tagsk' }) : null,
       ),
     );
     if (tldr) {
       triageCard.appendChild(h('p', { class: running ? 'tldr streaming' : 'tldr', text: tldr }));
     } else if (running) {
       triageCard.appendChild(
-        h('div', { class: 'skel', 'aria-label': 'Reading the page' }, h('div', { class: 'shimmer w1' }), h('div', { class: 'shimmer w2' }), h('div', { class: 'shimmer w3' })),
+        h('div', { class: 'skel tldr-skel', 'aria-label': 'Reading the page' }, h('div', { class: 'shimmer w1' }), h('div', { class: 'shimmer w2' }), h('div', { class: 'shimmer w3' })),
       );
     }
     if (stage === 'error') {
@@ -413,7 +422,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     clear(hintEl);
     if (!id) {
       if (suggested.size) {
-        hintEl.append(h('span', { class: 'dot', style: '--accent:var(--brand)' }), document.createTextNode('Marked pills are suggested for this piece.'));
+        hintEl.append(h('span', { class: 'sug-key', 'aria-hidden': 'true' }), document.createTextNode('Highlighted analyses are suggested for this piece.'));
       } else {
         hintEl.textContent = 'Run one analysis, or all five at once.';
       }
@@ -433,6 +442,9 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     else if (remaining === 0 && running) runAllBtn.append(icon('lightning'), document.createTextNode('Running all 5…'));
     else if (remaining < MOD_IDS.length) runAllBtn.append(icon('lightning'), document.createTextNode(`Run remaining ${remaining}`));
     else runAllBtn.append(icon('lightning'), document.createTextNode('Run All 5'));
+    const doneN = MOD_IDS.filter((id) => mods[id].status === 'done').length;
+    railFill.style.setProperty('--p', String(doneN / MOD_IDS.length));
+    countEl.textContent = `${doneN}/${MOD_IDS.length}`;
 
     for (const m of MODULES) {
       const btn = mpills[m.id];
@@ -447,7 +459,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
       clear(st);
       if (mod.status === 'streaming') st.appendChild(h('span', { class: 'dot pulse' }));
       else if (mod.status === 'done') st.appendChild(icon('check-circle', 'tick'));
-      else if (mod.status === 'error') st.appendChild(icon('warning', 'tick'));
+      else if (mod.status === 'error') st.appendChild(icon('warning', 'tick err'));
     }
     setHint(null);
   }
@@ -458,10 +470,18 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     else setOpen(id, !mod.open, true);
   }
 
+  // Run All keeps the list scannable: only the first analysis it starts opens; the rest stream as
+  // collapsed rows with live status, and opening one is a real click-through (module_open telemetry).
   function runAll() {
     tel('run_all');
+    drawersEl.classList.add('stagger');
+    setTimeout(() => drawersEl.classList.remove('stagger'), 1200);
+    let opened = false;
     for (const id of MOD_IDS) {
-      if (mods[id].status === 'idle' || mods[id].status === 'error') runModule(id, { user: false });
+      if (mods[id].status === 'idle' || mods[id].status === 'error') {
+        runModule(id, { user: false, open: !opened || mods[id].open });
+        opened = true;
+      }
     }
   }
 
@@ -488,7 +508,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     setOpen(id, !mods[id].open, true);
   }
 
-  function runModule(id, { user = false } = {}) {
+  function runModule(id, { user = false, open = true } = {}) {
     const mod = mods[id];
     if (!MOD_BY_ID[id] || mod.status === 'streaming' || mod.status === 'done') return;
     if (stage !== 'ready' || !tri.result) return;
@@ -497,7 +517,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     forgetRegistry(id);
     const wasOpen = mod.open;
     drawers[id].bodySig = null;
-    Object.assign(mod, freshMod(), { open: true, run: mod.run + 1, status: 'streaming' });
+    Object.assign(mod, freshMod(), { open: open || user, run: mod.run + 1, status: 'streaming' });
     const run = mod.run;
     const live_ = () => alive && mods[id] === mod && mod.run === run;
     tel('module_run', id);
@@ -536,6 +556,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
         mod.abort = null;
         mod.status = 'done';
         safe(() => renderDrawer(id));
+        flash(id);
         safe(renderControls);
         if (id === 'rhetoric') safe(highlightRhetoric);
         announce(`${MOD_BY_ID[id].label} ready`);
@@ -604,8 +625,8 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     if (d.statusKey !== mod.status) {
       d.statusKey = mod.status;
       clear(d.statusEl);
-      d.statusEl.className = `status ${mod.status}`;
-      if (mod.status === 'streaming') d.statusEl.appendChild(h('span', { class: 'dot pulse', style: `--accent:${def.accent}` }));
+      d.statusEl.className = `${mod.status === 'streaming' ? 'badge' : 'tag'} status ${mod.status}`;
+      if (mod.status === 'streaming') d.statusEl.appendChild(h('span', { class: 'dot pulse' }));
       else if (mod.status === 'done') d.statusEl.appendChild(icon('check-circle'));
       else if (mod.status === 'error') d.statusEl.appendChild(icon('warning'));
       d.statusEl.appendChild(document.createTextNode(STATUS_TEXT[mod.status]));
@@ -618,7 +639,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
       clear(d.tierSlot);
       if (deep) {
         d.tierSlot.appendChild(
-          h('span', { class: 'tier', title: 'Escalated to a deeper reasoning model for this piece' }, icon('lightning'), document.createTextNode('Deep')),
+          h('span', { class: 'tag tier', title: 'Escalated to the high-tier reasoning model for this piece' }, icon('lightning'), document.createTextNode('Deep')),
         );
       }
     }
@@ -647,9 +668,25 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     else if (mod.status === 'streaming') d.content.appendChild(skeleton());
     if (mod.status === 'error') d.content.appendChild(errorBox(mod.error, () => runModule(id, { user: false })));
     if (mod.status === 'done') {
-      const line = usageLine(mod);
-      if (line) d.content.appendChild(h('div', { class: 'meta', text: line }));
+      const rows = usageFacts(mod);
+      if (rows.length) d.content.appendChild(h('dl', { class: 'facts meta' }, rows.map(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])));
     }
+  }
+
+  // DESIGN.md feedback flash: a newly completed row pulses --o50 once.
+  function flash(id) {
+    const el = drawers[id] && drawers[id].el;
+    if (!el) return;
+    el.classList.remove('flash');
+    void el.offsetWidth; // restart the animation if it is already running
+    el.classList.add('flash');
+    setTimeout(() => {
+      try {
+        el.classList.remove('flash');
+      } catch {
+        /* ignore */
+      }
+    }, 1100);
   }
 
   function announce(text) {

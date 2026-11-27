@@ -1,4 +1,4 @@
-// Generates extension/icons/icon{16,32,48,128}.png (indigo lens mark on transparent).
+// Generates extension/icons/icon{16,32,48,128}.png (Signal Orange lens mark on transparent).
 //   node scripts/make-icons.mjs
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const outDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'extension', 'icons');
-const COLOR = [0x4f, 0x5b, 0xd5];
+const COLOR = [0xf2, 0x71, 0x1c]; // DESIGN.md Signal Orange (--o500)
 
 const crcTable = new Uint32Array(256).map((_, n) => {
   let c = n;

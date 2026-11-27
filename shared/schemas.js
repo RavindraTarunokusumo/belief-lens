@@ -9,7 +9,7 @@ export const MODULES = [
     label: 'De-Hyped Core Claim',
     short: 'Core Claim',
     icon: 'target',
-    accent: '#5b8def',
+    accent: '#2F3437',
     blurb: 'Rewrites the headline or hook as one neutral sentence.',
   },
   {
@@ -17,7 +17,7 @@ export const MODULES = [
     label: 'Fact vs. Spin Split',
     short: 'Fact vs. Spin',
     icon: 'scales',
-    accent: '#2fb380',
+    accent: '#FDBA74',
     blurb: 'Separates verifiable claims from speculation and value judgments.',
   },
   {
@@ -25,7 +25,7 @@ export const MODULES = [
     label: 'Assumption X-Ray',
     short: 'Assumptions',
     icon: 'eye',
-    accent: '#a070e8',
+    accent: '#8A3A06',
     blurb: 'Surfaces unstated premises the conclusion depends on.',
   },
   {
@@ -33,7 +33,7 @@ export const MODULES = [
     label: 'Omission Radar',
     short: 'Omissions',
     icon: 'binoculars',
-    accent: '#e8a23a',
+    accent: '#CFCBC3',
     blurb: 'Flags missing context, stakeholders and counter-arguments.',
   },
   {
@@ -41,7 +41,7 @@ export const MODULES = [
     label: 'Rhetorical Pinpointing',
     short: 'Rhetoric',
     icon: 'megaphone',
-    accent: '#e5606b',
+    accent: '#F2711C',
     blurb: 'Tags loaded language and persuasion techniques in place.',
   },
 ];

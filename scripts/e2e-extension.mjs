@@ -4,9 +4,9 @@
 //   node scripts/e2e-extension.mjs                 # dormant-pill + homepage checks only (no API spend)
 //   node scripts/e2e-extension.mjs --live          # also runs Stage 1 triage on the news fixture (~$0.003)
 //   node scripts/e2e-extension.mjs --live --all    # also runs all 5 modules on the op-ed fixture (~$0.05)
-//   flags: --headed  --proxy=http://127.0.0.1:8787  --chromium=<path to chrome.exe>
+//   flags: --headed  --proxy=http://127.0.0.1:8787  --chromium=<path to chrome.exe>  --shots=<dir> (save PNGs of the overlay)
 import { chromium } from 'playwright-core';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Map(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? true]; }));
 const proxy = args.get('proxy') || 'http://127.0.0.1:8787';
 const extDir = join(root, 'dist', 'extension');
+const shotsDir = typeof args.get('shots') === 'string' ? resolve(args.get('shots')) : null;
+async function shot(page, name) {
+  if (!shotsDir) return;
+  mkdirSync(shotsDir, { recursive: true });
+  await page.screenshot({ path: join(shotsDir, `${name}.png`) }).catch(() => {});
+}
 
 function findChromium() {
   if (args.get('chromium')) return args.get('chromium');
@@ -120,6 +126,7 @@ try {
       const allDone = await page.getByRole('button', { name: /all 5 complete/i })
         .waitFor({ timeout: 90000 }).then(() => true, () => false);
       check('all 5 modules completed', allDone);
+      await shot(page, 'oped-all-done');
     }
   }
   check('no page/console errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
@@ -157,6 +164,7 @@ try {
             return new Promise((r) => setTimeout(() => r(document.querySelector('video')?.currentTime ?? -1), 800));
           });
           check('YouTube: timestamp chip seeks the video', t > 0, `currentTime=${t.toFixed?.(1)}`);
+          await shot(yt, 'youtube-rhetoric');
         }
       }
     }

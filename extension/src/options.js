@@ -1,5 +1,8 @@
 import { getJson } from './sse-client.js';
 import { DEFAULT_PROXY_URL } from './relay.js';
+import { ensureFonts } from './ui/fonts.js';
+
+ensureFonts(document);
 
 const $ = (id) => document.getElementById(id);
 const input = $('proxyUrl');

@@ -68,11 +68,11 @@ describe('routing', () => {
     assert.equal(q.escalated, false);
   });
 
-  it('grounding flag and plugins', () => {
+  it('grounding flag and web_search tool', () => {
     const cfg = testConfig({ grounding: { enabled: true, maxResults: 2 } });
     const f = resolveRoute(cfg, 'fact_spin');
     assert.equal(f.grounded, true);
-    assert.deepEqual(f.plugins, [{ id: 'web', max_results: 2 }]);
+    assert.deepEqual(f.tools, [{ type: 'openrouter:web_search', parameters: { max_results: 2, max_uses: 1 } }]);
     assert.equal(resolveRoute(cfg, 'rhetoric').grounded, false);
     assert.equal(resolveRoute(cfg, 'triage').grounded, false);
     assert.equal(resolveRoute(testConfig(), 'fact_spin').grounded, false);

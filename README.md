@@ -48,8 +48,8 @@ The only place model IDs live.
 | `routing.triage`, `routing.modules.*` | base tier per call |
 | `routing.escalation` | modules escalated to `to` when ANY Stage 1 score threshold is met |
 | `limits.*` | char limits for triage/module input, `max_tokens` |
-| `caching.explicit` | adds an OpenRouter `cache_control` breakpoint on the shared source prefix (measured: kicks in once the prefix is roughly 4k+ tokens — a 7.4k-token article re-read 100% from cache at ~80% lower cost; short articles fall below the provider minimum) |
-| `grounding.*` | OpenRouter web-search plugin for selected modules (off by default; ~$0.014/search) |
+| `caching.explicit` | adds an OpenRouter `cache_control` breakpoint on the shared source prefix (measured: a 3.3k-token low-tier prompt never cached; a 7.8k-token source read 7.3k tokens from cache through the streaming proxy at ~75% lower cost — so it pays off on long articles and transcripts, not short ones) |
+| `grounding.*` | OpenRouter `openrouter:web_search` server tool for selected modules, max one search per call (off by default; measured ~$0.014/search on top of tokens) |
 | `budget.capUsd` | hard local spend cap; requests are refused once reached |
 | `server.*` | bind host/port, optional extension-ID allowlist, dev page serving |
 
@@ -73,6 +73,19 @@ See [`docs/CONTRACT.md`](docs/CONTRACT.md) for the full interface between the pr
 | `npm run dev` | build + start |
 | `npm test` | unit tests (server, extension, UI) — no network |
 | `node scripts/e2e-extension.mjs` | load the real unpacked extension in Playwright Chromium against the running proxy |
+
+## Known limitations
+
+- **Latency:** time-to-first-token on the low tier is ~3.5–5 s (reasoning is mandatory on these models and `effort: minimal` made no difference), so Stage 1 is slower than the brief's ~1 s target. Long modules stream for 8–20 s.
+- **Caching** helps repeat/individual module runs on long sources. A cold *Run All* fires five calls at once, so none of them can reuse a warm prefix, and short articles are below the provider's cache minimum.
+- **Budget ledger** counts `usage.cost` from completed calls. A call aborted mid-stream (tab closed) reports no usage, so the local ledger can undercount; the OpenRouter key limit is the backstop. Parallel calls can overshoot the cap by one round.
+- **YouTube** caption endpoints (`fmt=json3`) now return empty bodies without a PO token, so transcripts come from the on-page transcript panel (`transcript-segment-view-model`). This depends on YouTube's current markup.
+- **Grounding** uses OpenRouter's server tool; citations are not yet surfaced in the UI.
+
+## Verification
+
+- `npm test` — 113 unit/integration tests (server against a mock upstream, extension extraction/relay, UI with linkedom). No network.
+- `node scripts/e2e-extension.mjs [--live] [--all] [--youtube]` — loads the **real unpacked MV3 extension** in Playwright Chromium: service worker, dormant pill, zero requests before a click, triage, Run All with in-page highlights, and on YouTube transcript extraction, timestamp chips that seek the video, and SPA navigation reset.
 
 ## Telemetry
 

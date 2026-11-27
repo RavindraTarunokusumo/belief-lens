@@ -207,7 +207,7 @@ describe('triage stream', () => {
     assert.equal(b.max_tokens, cfg.limits.maxTokens.triage);
     assert.equal(b.temperature, cfg.defaults.temperature);
     assert.deepEqual(b.reasoning, cfg.defaults.reasoning);
-    assert.equal(b.plugins, undefined);
+    assert.equal(b.tools, undefined);
   });
 
   it('truncates triage input but not module input', async () => {
@@ -331,10 +331,10 @@ describe('module routing and prompt layout', () => {
     await boot({ config: testConfig({ grounding: { enabled: true } }) });
     const f = await stream(app, '/api/module', { module: 'fact_spin', source: ARTICLE });
     assert.equal(f.events[0].data.grounded, true);
-    assert.deepEqual(mock.requests.at(-1).body.plugins, [{ id: 'web', max_results: 3 }]);
+    assert.deepEqual(mock.requests.at(-1).body.tools, [{ type: 'openrouter:web_search', parameters: { max_results: 3, max_uses: 1 } }]);
     const c = await stream(app, '/api/module', { module: 'core_claim', source: ARTICLE });
     assert.equal(c.events[0].data.grounded, false);
-    assert.equal(mock.requests.at(-1).body.plugins, undefined);
+    assert.equal(mock.requests.at(-1).body.tools, undefined);
   });
 });
 

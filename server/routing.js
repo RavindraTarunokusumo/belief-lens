@@ -34,7 +34,11 @@ export function resolveRoute(config, kind, triage = null) {
 
   const g = config.grounding;
   const grounded = Boolean(kind !== 'triage' && g && g.enabled && g.modules.includes(kind));
-  const plugins = grounded ? [{ id: 'web', max_results: g.maxResults }] : undefined;
+  // OpenRouter web_search server tool (the older `web` plugin is deprecated and was silently ignored
+  // by non-native models). max_uses caps cost at one search per call.
+  const tools = grounded
+    ? [{ type: 'openrouter:web_search', parameters: { max_results: g.maxResults, max_uses: 1 } }]
+    : undefined;
 
-  return { kind, tier, model: tiers[tier].model, escalated, trigger, grounded, plugins };
+  return { kind, tier, model: tiers[tier].model, escalated, trigger, grounded, tools };
 }

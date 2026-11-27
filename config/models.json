@@ -40,7 +40,7 @@
     "explicit": true
   },
   "grounding": {
-    "$comment": "OpenRouter web search plugin (~$0.014/search). Off by default to protect budget.",
+    "$comment": "OpenRouter web_search server tool, max one search per call (measured ~$0.014/search on top of tokens). Off by default to protect budget.",
     "enabled": false,
     "modules": ["fact_spin", "omissions"],
     "maxResults": 3

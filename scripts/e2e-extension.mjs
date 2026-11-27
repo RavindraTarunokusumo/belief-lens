@@ -74,13 +74,22 @@ try {
   const homePill = await page.getByText(/min read/i).count();
   check('homepage stays dormant (no pill)', homePill === 0);
 
-  // Article page shows the dormant pill.
+  // Article page shows the dormant pill — and Stage 0 makes zero proxy requests.
+  const statsSnapshot = async () => {
+    const s = await fetch(`${proxy}/api/stats`).then((r) => r.json());
+    const events = Object.values(s.events || {}).reduce((a, b) => a + b, 0);
+    return { events, cost: s.totalCostUsd };
+  };
+  const s0 = await statsSnapshot();
   await page.goto(`${proxy}/dev/fixtures/news-harbor.html`);
   const pill = page.getByText(/min read/i).first();
   const pillOk = await pill.waitFor({ timeout: 8000 }).then(() => true, () => false);
   check('article shows dormant pill', pillOk, pillOk ? await pill.textContent() : '');
+  await page.waitForTimeout(1500);
+  const s1 = await statsSnapshot();
+  check('Stage 0: zero proxy requests / zero spend before any click', s1.events === s0.events && s1.cost === s0.cost,
+    `events ${s0.events}→${s1.events}, cost $${s0.cost}→$${s1.cost}`);
   const before = (await fetch(`${proxy}/api/health`).then((r) => r.json())).budget.spentUsd;
-  check('no spend before Analyze', true, `$${before}`);
 
   if (args.get('live') && pillOk) {
     await pill.click();
@@ -119,6 +128,9 @@ try {
     // Live YouTube: caption detection, transcript extraction (DOM fallback), triage + rhetoric timestamps.
     const url = typeof args.get('youtube') === 'string' ? args.get('youtube') : 'https://www.youtube.com/watch?v=arj7oStGLkU';
     const yt = await context.newPage();
+    const ytErrors = [];
+    yt.on('pageerror', (e) => { if (/belief/i.test(String(e.stack || e))) ytErrors.push(String(e)); });
+    yt.on('console', (m) => { if (m.type() === 'error' && /belief-lens/i.test(m.text())) ytErrors.push(m.text()); });
     await yt.goto(url, { waitUntil: 'domcontentloaded' });
     // EU consent interstitial, if shown: pick the privacy-preserving option.
     const reject = yt.getByRole('button', { name: /reject all/i }).first();
@@ -148,6 +160,28 @@ try {
         }
       }
     }
+    if (ytPillOk) {
+      // SPA navigation to another video: the overlay must reset to a fresh dormant pill.
+      const fromId = new URL(yt.url()).searchParams.get('v');
+      const next = yt.locator('a[href^="/watch?v="]:not([href*="' + fromId + '"])').first();
+      const nextOk = await next.waitFor({ state: 'attached', timeout: 15000 }).then(() => true, () => false);
+      if (nextOk) {
+        await next.evaluate((a) => a.click()); // in-app (SPA) navigation, no full reload
+        await yt.waitForURL((u) => new URL(u).searchParams.get('v') !== fromId, { timeout: 20000 }).catch(() => {});
+        const reset = await yt.waitForFunction(() => {
+          const hosts = [...document.querySelectorAll('*')].filter((e) => e.shadowRoot && e.shadowRoot.querySelector('style'));
+          const sr = hosts[0]?.shadowRoot;
+          const pill = sr?.querySelector('.pill');
+          const tldr = sr?.querySelector('[class*=tldr]')?.textContent?.trim() || '';
+          if (hosts.length === 0) return 'unmounted (no captions)';
+          return hosts.length === 1 && pill && !pill.hidden && /transcript ready/i.test(pill.textContent) && tldr === '' && 'fresh pill';
+        }, null, { timeout: 25000 }).then(() => true, () => false);
+        check('YouTube: SPA navigation resets overlay for the new video', reset, `→ ${yt.url()}`);
+      } else {
+        check('YouTube: SPA navigation resets overlay for the new video', false, 'no related-video link found');
+      }
+    }
+    check('YouTube: no Belief Lens errors', ytErrors.length === 0, ytErrors.slice(0, 3).join(' | '));
   }
   const after = (await fetch(`${proxy}/api/health`).then((r) => r.json())).budget.spentUsd;
   console.log(`spend this run: $${(after - before).toFixed(5)}  (total $${after})`);

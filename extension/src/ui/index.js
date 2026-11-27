@@ -100,6 +100,17 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
       /* telemetry is fire-and-forget */
     }
   };
+  // Stage 0 must make zero network requests ("Nothing is sent anywhere until you press the
+  // button"), so the pill impression is held and only reported once the user opens the panel.
+  let pillShownPending = false;
+  const notePillShown = () => {
+    pillShownPending = true;
+  };
+  const flushPillShown = () => {
+    if (!pillShownPending) return;
+    pillShownPending = false;
+    tel('pill_shown');
+  };
 
   // ---------- scheduling ----------
   function schedule(key, fn) {
@@ -260,6 +271,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
 
   // ---------- view ----------
   function showPanel(open) {
+    if (open) flushPillShown();
     view = open ? 'panel' : 'pill';
     renderView();
     try {
@@ -708,11 +720,11 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     view = 'pill';
     host.setAttribute('style', HOST_STYLE);
     renderAll();
-    tel('pill_shown');
+    notePillShown();
   }
 
   renderAll();
-  tel('pill_shown');
+  notePillShown();
 
   return { unmount, update };
 }

@@ -95,7 +95,7 @@ Framing rule (from the brief): prompts and UI copy describe *structure, framing,
 
 - `routing.phase === 1`: triage uses `routing.triage`, modules use `routing.modules[id]`. No escalation.
 - `routing.phase === 2`: same, then if `id ∈ escalation.modules` and ANY of the `escalation.anyOf` thresholds is met by triage scores, use tier `escalation.to`. `meta.escalated = true`.
-- Grounding: if `grounding.enabled` and `id ∈ grounding.modules`, add OpenRouter `plugins: [{ id: "web", max_results }]`. `meta.grounded = true`.
+- Grounding: if `grounding.enabled` and `id ∈ grounding.modules`, add the OpenRouter server tool `tools: [{ type: "openrouter:web_search", parameters: { max_results, max_uses: 1 } }]`. `meta.grounded = true`.
 - Every request: `usage: { include: true }`, `stream: true`, `response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }`, `max_tokens` from limits, `temperature`/`reasoning` from defaults.
 - Budget: ledger persisted to `server/data/ledger.json`; refuse with `budget_exceeded` once `spentUsd >= budget.capUsd`. Add `usage.cost` from each completed upstream call.
 

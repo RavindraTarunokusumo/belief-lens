@@ -38,7 +38,7 @@ export function buildRequestBody({ route, messages, config, kind }) {
     temperature: config.defaults.temperature,
     reasoning: config.defaults.reasoning,
   };
-  if (route.plugins) body.plugins = route.plugins;
+  if (route.tools) body.tools = route.tools;
   return body;
 }
 

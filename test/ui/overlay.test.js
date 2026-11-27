@@ -83,7 +83,9 @@ test('mounts a shadow host with a dormant pill; zero API calls until Analyze', a
   assert.match(q('.pill').textContent, /6 min read/);
   assert.equal(q('.panel').hidden, true);
   assert.equal(calls.triage, 0);
-  assert.deepEqual(calls.telemetry, ['pill_shown']);
+  assert.deepEqual(calls.telemetry, [], 'Stage 0 sends nothing before the user interacts');
+  q('.pill').click();
+  assert.deepEqual(calls.telemetry, ['pill_shown'], 'pill impression flushed when the panel opens');
   assert.ok(shadow().querySelector('style').textContent.includes('.pill'), 'styles injected');
   h.unmount();
   assert.equal(host(), null);
@@ -209,7 +211,9 @@ test('drawer toggling, module_open telemetry, Escape minimizes, update() resets'
   assert.match(q('.pill').textContent, /\(2\)/);
   assert.equal(q('.intro').hidden, false);
   assert.equal(shadow().querySelectorAll('.drawer')[1].hidden, true, 'drawers reset');
-  assert.equal(calls.telemetry.filter((e) => e === 'pill_shown').length, 2, 'pill_shown fires for the new page');
+  const before = calls.telemetry.filter((e) => e === 'pill_shown').length;
+  q('.pill').click();
+  assert.equal(calls.telemetry.filter((e) => e === 'pill_shown').length, before + 1, 'pill_shown flushes once for the new page on open');
   h.unmount();
 });
 

@@ -17,27 +17,27 @@ let tmp;
 let skipReason = null;
 
 before(async () => {
-  try {
-    const out = await build({
-      entryPoints: [path.join(root, 'extension', 'src', 'ui', 'index.js')],
-      bundle: true,
-      format: 'esm',
-      write: false,
-      loader: { '.svg': 'text', '.css': 'text' },
-      logLevel: 'silent',
-    });
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-ui-'));
-    const file = path.join(tmp, 'overlay.mjs');
-    fs.writeFileSync(file, out.outputFiles[0].text);
-    // install DOM globals before the bundle runs
-    const { document, window } = parseHTML(ARTICLE);
-    globalThis.document = document;
-    globalThis.window = window;
-    mod = await import(pathToFileURL(file).href);
-    assert.equal(typeof document.createElement('div').attachShadow, 'function');
-  } catch (e) {
-    skipReason = `environment lacks required DOM support: ${e && e.message}`;
+  // Build or import errors must FAIL the suite; only a missing attachShadow skips it.
+  const out = await build({
+    entryPoints: [path.join(root, 'extension', 'src', 'ui', 'index.js')],
+    bundle: true,
+    format: 'esm',
+    write: false,
+    loader: { '.svg': 'text', '.css': 'text' },
+    logLevel: 'silent',
+  });
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-ui-'));
+  const file = path.join(tmp, 'overlay.mjs');
+  fs.writeFileSync(file, out.outputFiles[0].text);
+  // install DOM globals before the bundle runs
+  const { document, window } = parseHTML(ARTICLE);
+  globalThis.document = document;
+  globalThis.window = window;
+  if (typeof document.createElement('div').attachShadow !== 'function') {
+    skipReason = 'linkedom lacks attachShadow';
+    return;
   }
+  mod = await import(pathToFileURL(file).href);
 });
 
 after(() => {

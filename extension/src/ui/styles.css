@@ -105,6 +105,8 @@ button:disabled { cursor: default; }
   border-radius: 8px;
 }
 
+.panel:focus-visible { outline: none; } /* programmatic focus target only (Escape handling) */
+
 p, h3, h4, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 
@@ -319,7 +321,6 @@ ul { list-style: none; }
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  animation: fade-in 0.3s ease both;
 }
 .tldr { font-family: var(--serif); font-size: 16.5px; line-height: 1.55; color: var(--ink); }
 .tldr.streaming::after {
@@ -537,7 +538,6 @@ ul { list-style: none; }
   line-height: 1.5;
   background: color-mix(in srgb, var(--accent, var(--brand)) 14%, transparent);
   color: color-mix(in srgb, var(--accent, var(--brand)) 80%, var(--ink));
-  animation: fade-in 0.25s ease both;
 }
 .chip-muted { background: var(--surface-2); color: var(--muted); font-weight: 600; }
 .chip-type { background: color-mix(in srgb, var(--accent) 14%, transparent); color: color-mix(in srgb, var(--accent) 75%, var(--ink)); }
@@ -555,7 +555,6 @@ ul { list-style: none; }
   border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 0 10px 10px 0;
   background: color-mix(in srgb, var(--accent) 5%, transparent);
-  animation: fade-in 0.28s ease both;
 }
 .card-sm { gap: 8px; padding: 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 12px; background: var(--bg); }
 .item-text { font-size: 13.5px; line-height: 1.5; color: var(--ink); }
@@ -568,7 +567,6 @@ ul { list-style: none; }
   padding-left: 16px;
   font-size: 13.5px;
   line-height: 1.5;
-  animation: fade-in 0.28s ease both;
 }
 .bullets li::before { content: ""; position: absolute; left: 2px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: 0.7; }
 .bullets .sub { color: var(--ink-2); }

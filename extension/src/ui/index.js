@@ -89,6 +89,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   let triageRun = 0;
   let tri = freshTriage();
   let suggested = new Set();
+  let triageSig = '';
   const mods = Object.fromEntries(MOD_IDS.map((id) => [id, freshMod()]));
   const timers = new Map();
 
@@ -248,6 +249,15 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
 
   document.documentElement.appendChild(host);
 
+  // Re-rendering removes the clicked button (Analyze / Retry); keep focus inside the panel so Escape still works.
+  function keepFocus(force) {
+    try {
+      if (view === 'panel' && (force || !shadow.activeElement)) panel.focus({ preventScroll: true });
+    } catch {
+      /* ignore */
+    }
+  }
+
   // ---------- view ----------
   function showPanel(open) {
     view = open ? 'panel' : 'pill';
@@ -304,6 +314,14 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
 
     suggested = new Set(Array.isArray(d.recommended_modules) ? d.recommended_modules.filter((x) => MOD_BY_ID[x]) : []);
 
+    // Skip the rebuild when nothing visible changed (keeps shimmer/caret animations running).
+    const sig = `${stage}|${type}|${tldr}|${stage === 'error' ? tri.error && tri.error.code : ''}`;
+    if (sig === triageSig) {
+      renderControls();
+      return;
+    }
+    triageSig = sig;
+
     clear(triageCard);
     triageCard.appendChild(
       h(
@@ -331,12 +349,17 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     abortAll(); // also invalidates any older run
     clearHighlights(document.body);
     forgetRegistry();
-    for (const id of MOD_IDS) resetMod(mods[id]);
+    for (const id of MOD_IDS) {
+      resetMod(mods[id]);
+      drawers[id].bodySig = null;
+    }
     tri = freshTriage();
+    triageSig = '';
     stage = 'triage';
     const run = ++triageRun;
     tel('analyze');
     renderAll();
+    keepFocus(true);
     const live_ = () => alive && run === triageRun;
     const handlers = {
       onMeta: (ev) => {
@@ -461,6 +484,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     clearHighlights(document.body, id);
     forgetRegistry(id);
     const wasOpen = mod.open;
+    drawers[id].bodySig = null;
     Object.assign(mod, freshMod(), { open: true, run: mod.run + 1, status: 'streaming' });
     const run = mod.run;
     const live_ = () => alive && mods[id] === mod && mod.run === run;
@@ -469,13 +493,16 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     renderStage();
     renderDrawer(id);
     renderControls();
-    setTimeout(() => {
-      try {
-        drawers[id].el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      } catch {
-        /* ignore */
-      }
-    }, 60);
+    if (user) {
+      setTimeout(() => {
+        try {
+          drawers[id].el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        } catch {
+          /* ignore */
+        }
+      }, 60);
+    }
+    keepFocus();
 
     const handlers = {
       onMeta: (ev) => {
@@ -561,25 +588,41 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     d.toggle.setAttribute('aria-expanded', String(mod.open));
     d.bodyWrap.setAttribute('aria-hidden', String(!mod.open));
 
-    // status chip
-    clear(d.statusEl);
-    d.statusEl.className = `status ${mod.status}`;
-    if (mod.status === 'streaming') d.statusEl.appendChild(h('span', { class: 'dot pulse', style: `--accent:${def.accent}` }));
-    else if (mod.status === 'done') d.statusEl.appendChild(icon('check-circle'));
-    else if (mod.status === 'error') d.statusEl.appendChild(icon('warning'));
-    d.statusEl.appendChild(document.createTextNode(STATUS_TEXT[mod.status]));
+    // status chip: rebuilt only when the status changes (keeps the pulse animation running)
+    if (d.statusKey !== mod.status) {
+      d.statusKey = mod.status;
+      clear(d.statusEl);
+      d.statusEl.className = `status ${mod.status}`;
+      if (mod.status === 'streaming') d.statusEl.appendChild(h('span', { class: 'dot pulse', style: `--accent:${def.accent}` }));
+      else if (mod.status === 'done') d.statusEl.appendChild(icon('check-circle'));
+      else if (mod.status === 'error') d.statusEl.appendChild(icon('warning'));
+      d.statusEl.appendChild(document.createTextNode(STATUS_TEXT[mod.status]));
+    }
 
     // tier badge
-    clear(d.tierSlot);
-    if (mod.meta && mod.meta.escalated) {
-      d.tierSlot.appendChild(
-        h('span', { class: 'tier', title: 'Escalated to a deeper reasoning model for this piece' }, icon('lightning'), document.createTextNode('Deep')),
-      );
+    const deep = !!(mod.meta && mod.meta.escalated);
+    if (d.deep !== deep) {
+      d.deep = deep;
+      clear(d.tierSlot);
+      if (deep) {
+        d.tierSlot.appendChild(
+          h('span', { class: 'tier', title: 'Escalated to a deeper reasoning model for this piece' }, icon('lightning'), document.createTextNode('Deep')),
+        );
+      }
     }
 
     if (!mod.open && mod.status === 'streaming') return; // render lazily when opened
 
     const data = mod.status === 'done' && isObj(mod.result) ? mod.result : parsePartialJson(mod.text);
+    // Skip the rebuild when nothing visible changed (avoids restarting animations / churning the DOM).
+    let sig;
+    try {
+      sig = `${mod.status}|${kind}|${mod.error && mod.error.code}|${JSON.stringify(data)}`;
+    } catch {
+      sig = null;
+    }
+    if (sig !== null && sig === d.bodySig) return;
+    d.bodySig = sig;
     const el = renderModule(id, data, {
       moduleLabel: def.label,
       accent: def.accent,
@@ -590,9 +633,6 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     clear(d.content);
     if (el) d.content.appendChild(el);
     else if (mod.status === 'streaming') d.content.appendChild(skeleton());
-    if (mod.status === 'streaming' && el) {
-      /* partial content is already visible; no extra loader needed */
-    }
     if (mod.status === 'error') d.content.appendChild(errorBox(mod.error, () => runModule(id, { user: false })));
     if (mod.status === 'done') {
       const line = usageLine(mod);
@@ -659,8 +699,12 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     }
     stage = 'idle';
     tri = freshTriage();
+    triageSig = '';
     suggested = new Set();
-    for (const id of MOD_IDS) resetMod(mods[id]);
+    for (const id of MOD_IDS) {
+      resetMod(mods[id]);
+      drawers[id].bodySig = null;
+    }
     view = 'pill';
     host.setAttribute('style', HOST_STYLE);
     renderAll();

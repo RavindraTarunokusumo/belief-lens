@@ -150,8 +150,8 @@ function citation(anchor, ctx) {
   }
 
   if (!quote) return null;
-  const found = ctx.locate(quote);
-  if (ctx.kind !== 'video' && found) {
+  const found = ctx.kind !== 'video' && ctx.locate(quote); // never walk a video page's DOM
+  if (found) {
     return h(
       'div',
       { class: 'cite-row' },

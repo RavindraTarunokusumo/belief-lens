@@ -48,7 +48,7 @@ The only place model IDs live.
 | `routing.triage`, `routing.modules.*` | base tier per call |
 | `routing.escalation` | modules escalated to `to` when ANY Stage 1 score threshold is met |
 | `limits.*` | char limits for triage/module input, `max_tokens` |
-| `caching.explicit` | adds an OpenRouter `cache_control` breakpoint on the shared source prefix |
+| `caching.explicit` | adds an OpenRouter `cache_control` breakpoint on the shared source prefix (measured: kicks in once the prefix is roughly 4k+ tokens — a 7.4k-token article re-read 100% from cache at ~80% lower cost; short articles fall below the provider minimum) |
 | `grounding.*` | OpenRouter web-search plugin for selected modules (off by default; ~$0.014/search) |
 | `budget.capUsd` | hard local spend cap; requests are refused once reached |
 | `server.*` | bind host/port, optional extension-ID allowlist, dev page serving |

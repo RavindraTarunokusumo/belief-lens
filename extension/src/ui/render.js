@@ -123,7 +123,7 @@ function truncate(s, n) {
  *  - article + quote found in the page: jump chip (scroll + flash)
  *  - otherwise: plain italic quote with no jump affordance
  */
-function citation(anchor, ctx) {
+function citation(anchor, ctx, { compact = false } = {}) {
   if (!ctx.done || !anchor || typeof anchor !== 'object') return null;
   const quote = str(anchor.quote);
   const t = typeof anchor.t === 'number' && Number.isFinite(anchor.t) ? anchor.t : -1;
@@ -145,7 +145,7 @@ function citation(anchor, ctx) {
         icon('clock'),
         h('span', { class: 'cite-t', text: formatTime(t) }),
       ),
-      quote ? h('span', { class: 'quote-plain', text: `“${truncate(quote, 140)}”` }) : null,
+      quote && !compact ? h('span', { class: 'quote-plain', text: `“${truncate(quote, 140)}”` }) : null,
     );
   }
 
@@ -172,12 +172,18 @@ function citation(anchor, ctx) {
           },
         },
         icon('quotes'),
-        h('span', { class: 'cite-q', text: truncate(quote, 90) }),
+        h('span', { class: 'cite-q', text: compact ? 'Show in page' : truncate(quote, 90) }),
       ),
     );
   }
+  if (compact) return null; // the quote text is already shown by the caller
   return h('div', { class: 'cite-row' }, h('span', { class: 'quote-plain', text: `“${truncate(quote, 140)}”` }));
 }
+
+const sameText = (a, b) => {
+  const n = (s) => str(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return n(a) !== '' && n(a) === n(b);
+};
 
 function group(title, note, children, accent) {
   return h(
@@ -200,7 +206,14 @@ function renderCoreClaim(d, ctx) {
   return h(
     'div',
     { class: 'cc' },
-    hook ? [label('As presented'), h('p', { class: 'hook', text: hook }), citation(d.anchor, ctx)] : null,
+    hook
+      ? [
+          label('As presented'),
+          h('p', { class: 'hook', text: hook }),
+          // When the anchor is the hook itself, offer only a jump button instead of repeating it.
+          citation(d.anchor, ctx, { compact: sameText(d.anchor?.quote, hook) }),
+        ]
+      : null,
     claim ? [label('Stated neutrally'), h('p', { class: 'claim', text: claim })] : null,
     removed.length
       ? [label('Framing removed'), h('div', { class: 'chips' }, removed.map((r) => chip(truncate(r, 48), 'chip-muted')))]

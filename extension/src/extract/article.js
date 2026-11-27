@@ -21,7 +21,11 @@ function toIso(s) {
 export function htmlToParagraphs(doc, html, fallbackText = '') {
   // Parse in an inert document: assigning innerHTML on an element owned by the live page
   // would fetch images and fire inline handlers again.
-  const inert = doc.implementation.createHTMLDocument('');
+  const inert = doc.implementation?.createHTMLDocument
+    ? doc.implementation.createHTMLDocument('')
+    : typeof DOMParser !== 'undefined'
+      ? new DOMParser().parseFromString('<!doctype html><body></body>', 'text/html')
+      : doc; // non-browser test DOMs without either API
   const box = inert.createElement('div');
   box.innerHTML = html || '';
   const paras = [];

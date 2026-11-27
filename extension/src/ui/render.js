@@ -1,0 +1,387 @@
+// Pure-ish DOM builders for each module's (possibly partial) result.
+// Every renderer takes parsed data that may be incomplete/malformed and returns an
+// Element, or null when nothing renderable exists yet (the drawer then shows a skeleton).
+// Nothing here may throw out to the caller: renderModule() wraps everything.
+
+import { icon } from './icons.js';
+import { buildIndex, locateInIndex, ensureMarks, scrollToMarks, formatTime, seekVideo } from './anchors.js';
+
+// ---------- tiny DOM helper ----------
+
+export function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  if (props) {
+    for (const k of Object.keys(props)) {
+      const v = props[k];
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k === 'style') el.setAttribute('style', v);
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  append(el, children);
+  return el;
+}
+
+function append(el, children) {
+  for (const c of children) {
+    if (c == null || c === false) continue;
+    if (Array.isArray(c)) append(el, c);
+    else if (typeof c === 'string' || typeof c === 'number') el.appendChild(document.createTextNode(String(c)));
+    else el.appendChild(c);
+  }
+}
+
+export function clear(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+// ---------- labels ----------
+
+const LABELS = {
+  evidence: {
+    direct_quote: 'Direct quote',
+    document: 'Document',
+    metric: 'Metric',
+    attributed_report: 'Attributed report',
+    observable_event: 'Observable event',
+  },
+  spin: {
+    speculation: 'Speculation',
+    value_judgment: 'Value judgment',
+    prediction: 'Prediction',
+    unattributed_claim: 'Unattributed claim',
+    characterization: 'Characterization',
+  },
+  category: {
+    ideological: 'Ideological',
+    economic: 'Economic',
+    geopolitical: 'Geopolitical',
+    empirical: 'Empirical',
+    moral: 'Moral',
+    causal: 'Causal',
+  },
+  technique: {
+    loaded_language: 'Loaded language',
+    strawman: 'Strawman',
+    false_equivalence: 'False equivalence',
+    cherry_picking: 'Cherry-picking',
+    appeal_to_fear: 'Appeal to fear',
+    appeal_to_authority: 'Appeal to authority',
+    ad_hominem: 'Ad hominem',
+    whataboutism: 'Whataboutism',
+    false_dilemma: 'False dilemma',
+    hasty_generalization: 'Hasty generalization',
+    euphemism: 'Euphemism',
+    other: 'Other technique',
+  },
+};
+
+export function techniqueLabel(v) {
+  return LABELS.technique[v] || humanize(v);
+}
+
+function humanize(v) {
+  const s = str(v).replace(/_/g, ' ').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+/** Known enum -> label. Unknown values (likely mid-stream fragments) are hidden until `done`. */
+function enumLabel(group, v, done) {
+  if (typeof v !== 'string' || !v) return '';
+  if (LABELS[group][v]) return LABELS[group][v];
+  return done ? humanize(v) : '';
+}
+
+// ---------- coercion helpers ----------
+
+const str = (v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+const list = (v) => (Array.isArray(v) ? v : []);
+const objs = (v) => list(v).filter((x) => x && typeof x === 'object' && !Array.isArray(x));
+
+// ---------- shared pieces ----------
+
+function chip(text, cls = '', accent) {
+  if (!text) return null;
+  return h('span', { class: `chip ${cls}`.trim(), style: accent ? `--accent:${accent}` : null, text });
+}
+
+function label(text) {
+  return h('div', { class: 'label', text });
+}
+
+function truncate(s, n) {
+  return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
+}
+
+/**
+ * Citation affordance for an anchor. Returns null until the module is done (partial quotes
+ * are never shown), then:
+ *  - video + t >= 0: mm:ss chip that seeks the player
+ *  - article + quote found in the page: jump chip (scroll + flash)
+ *  - otherwise: plain italic quote with no jump affordance
+ */
+function citation(anchor, ctx) {
+  if (!ctx.done || !anchor || typeof anchor !== 'object') return null;
+  const quote = str(anchor.quote);
+  const t = typeof anchor.t === 'number' && Number.isFinite(anchor.t) ? anchor.t : -1;
+
+  if (ctx.kind === 'video' && t >= 0) {
+    return h(
+      'div',
+      { class: 'cite-row' },
+      h(
+        'button',
+        {
+          class: 'cite cite-time',
+          type: 'button',
+          style: `--accent:${ctx.accent}`,
+          title: `Jump to ${formatTime(t)} in the video`,
+          'aria-label': `Jump to ${formatTime(t)} in the video`,
+          onclick: () => seekVideo(t),
+        },
+        icon('clock'),
+        h('span', { class: 'cite-t', text: formatTime(t) }),
+      ),
+      quote ? h('span', { class: 'quote-plain', text: `“${truncate(quote, 140)}”` }) : null,
+    );
+  }
+
+  if (!quote) return null;
+  const found = ctx.locate(quote);
+  if (ctx.kind !== 'video' && found) {
+    return h(
+      'div',
+      { class: 'cite-row' },
+      h(
+        'button',
+        {
+          class: 'cite',
+          type: 'button',
+          style: `--accent:${ctx.accent}`,
+          title: 'Show this passage in the page',
+          onclick: () => {
+            const res = ensureMarks(document.body, quote, {
+              module: ctx.moduleId,
+              color: ctx.accent,
+              label: ctx.moduleLabel,
+            });
+            if (res) scrollToMarks(res.marks);
+          },
+        },
+        icon('quotes'),
+        h('span', { class: 'cite-q', text: truncate(quote, 90) }),
+      ),
+    );
+  }
+  return h('div', { class: 'cite-row' }, h('span', { class: 'quote-plain', text: `“${truncate(quote, 140)}”` }));
+}
+
+function group(title, note, children, accent) {
+  return h(
+    'section',
+    { class: 'group', style: accent ? `--accent:${accent}` : null },
+    h('div', { class: 'group-head' }, h('h4', { class: 'group-title', text: title }), note ? h('span', { class: 'group-note', text: note }) : null),
+    children,
+  );
+}
+
+const emptyNote = (text) => h('p', { class: 'empty', text });
+
+// ---------- per-module renderers ----------
+
+function renderCoreClaim(d, ctx) {
+  const hook = str(d.original_hook);
+  const claim = str(d.neutral_claim);
+  const removed = list(d.removed_framing).map(str).filter(Boolean);
+  if (!hook && !claim) return null;
+  return h(
+    'div',
+    { class: 'cc' },
+    hook ? [label('As presented'), h('p', { class: 'hook', text: hook }), citation(d.anchor, ctx)] : null,
+    claim ? [label('Stated neutrally'), h('p', { class: 'claim', text: claim })] : null,
+    removed.length
+      ? [label('Framing removed'), h('div', { class: 'chips' }, removed.map((r) => chip(truncate(r, 48), 'chip-muted')))]
+      : null,
+  );
+}
+
+function renderFactSpin(d, ctx) {
+  const facts = objs(d.facts).filter((f) => str(f.statement));
+  const spin = objs(d.spin).filter((f) => str(f.statement));
+  const hasFacts = Array.isArray(d.facts);
+  const hasSpin = Array.isArray(d.spin);
+  if (!facts.length && !spin.length && !(ctx.done && (hasFacts || hasSpin))) return null;
+
+  const item = (it, group) =>
+    h(
+      'div',
+      { class: 'item' },
+      h('p', { class: 'item-text', text: str(it.statement) }),
+      group === 'facts' ? chip(enumLabel('evidence', it.evidence_type, ctx.done), 'chip-type') : chip(enumLabel('spin', it.spin_type, ctx.done), 'chip-type'),
+      citation(it.anchor, ctx),
+    );
+
+  return h(
+    'div',
+    { class: 'stack' },
+    facts.length || hasFacts
+      ? group(
+          'Verifiable claims',
+          'Checkable in principle — not checked here',
+          facts.length ? facts.map((f) => item(f, 'facts')) : ctx.done ? emptyNote('No checkable claims were isolated.') : null,
+          ctx.accent,
+        )
+      : null,
+    spin.length || hasSpin
+      ? group(
+          'Commentary & speculation',
+          'Interpretation, prediction, judgment',
+          spin.length ? spin.map((f) => item(f, 'spin')) : ctx.done ? emptyNote('No commentary or speculation was isolated.') : null,
+          ctx.accent,
+        )
+      : null,
+  );
+}
+
+function renderAssumptions(d, ctx) {
+  const thesis = str(d.thesis);
+  const items = objs(d.assumptions).filter((a) => str(a.premise));
+  if (!thesis && !items.length && !(ctx.done && Array.isArray(d.assumptions))) return null;
+  return h(
+    'div',
+    { class: 'stack' },
+    thesis ? h('div', {}, label('Central conclusion'), h('p', { class: 'claim thesis', text: thesis })) : null,
+    items.length
+      ? group(
+          'Premises it leans on',
+          'Unstated, but needed for the conclusion',
+          items.map((a) =>
+            h(
+              'div',
+              { class: 'card-sm' },
+              chip(enumLabel('category', a.category, ctx.done), 'chip-type'),
+              h('p', { class: 'item-text strong', text: str(a.premise) }),
+              str(a.why_needed) ? h('p', { class: 'why' }, h('span', { class: 'why-k', text: 'Why it matters  ' }), str(a.why_needed)) : null,
+              citation(a.anchor, ctx),
+            ),
+          ),
+          ctx.accent,
+        )
+      : ctx.done
+        ? emptyNote('No unstated premises were surfaced.')
+        : null,
+  );
+}
+
+function bullets(items) {
+  return h('ul', { class: 'bullets' }, items);
+}
+
+function renderOmissions(d, ctx) {
+  const ctxItems = objs(d.missing_context).filter((x) => str(x.point));
+  const stake = objs(d.unmentioned_stakeholders).filter((x) => str(x.stakeholder));
+  const counters = list(d.counterarguments).map(str).filter(Boolean);
+  const any = ctxItems.length || stake.length || counters.length;
+  if (!any && !(ctx.done && (d.missing_context || d.unmentioned_stakeholders || d.counterarguments))) return null;
+
+  const section = (title, has, declared, body) =>
+    has || declared ? group(title, null, has ? body : ctx.done ? emptyNote('Nothing flagged here.') : null, ctx.accent) : null;
+
+  return h(
+    'div',
+    { class: 'stack' },
+    section(
+      'Missing context',
+      ctxItems.length,
+      Array.isArray(d.missing_context),
+      bullets(
+        ctxItems.map((x) =>
+          h('li', {}, h('strong', { text: str(x.point) }), str(x.why_it_matters) ? h('span', { class: 'sub', text: ` — ${str(x.why_it_matters)}` }) : null),
+        ),
+      ),
+    ),
+    section(
+      'Unheard stakeholders',
+      stake.length,
+      Array.isArray(d.unmentioned_stakeholders),
+      bullets(
+        stake.map((x) =>
+          h('li', {}, h('strong', { text: str(x.stakeholder) }), str(x.perspective) ? h('span', { class: 'sub', text: ` — ${str(x.perspective)}` }) : null),
+        ),
+      ),
+    ),
+    section('Counter-arguments', counters.length, Array.isArray(d.counterarguments), bullets(counters.map((c) => h('li', { text: c })))),
+  );
+}
+
+function renderRhetoric(d, ctx) {
+  const tone = str(d.overall_tone);
+  const items = objs(d.techniques).filter((t) => str(t.explanation) || LABELS.technique[t.technique]);
+  if (!tone && !items.length && !(ctx.done && Array.isArray(d.techniques))) return null;
+  return h(
+    'div',
+    { class: 'stack' },
+    tone ? h('p', { class: 'tone' }, h('span', { class: 'tone-k', text: 'Overall tone' }), h('span', { class: 'tone-v', text: tone })) : null,
+    items.length
+      ? group(
+          'Techniques in use',
+          ctx.kind === 'video' ? 'With timestamps' : ctx.done ? 'Highlighted in the page' : null,
+          items.map((t) =>
+            h(
+              'div',
+              { class: 'item' },
+              chip(enumLabel('technique', t.technique, ctx.done), 'chip-type'),
+              str(t.explanation) ? h('p', { class: 'item-text', text: str(t.explanation) }) : null,
+              citation(t.anchor, ctx),
+            ),
+          ),
+          ctx.accent,
+        )
+      : ctx.done
+        ? emptyNote('No distinct persuasion techniques were pinpointed.')
+        : null,
+  );
+}
+
+const RENDERERS = {
+  core_claim: renderCoreClaim,
+  fact_spin: renderFactSpin,
+  assumptions: renderAssumptions,
+  omissions: renderOmissions,
+  rhetoric: renderRhetoric,
+};
+
+/**
+ * Render a module result (partial or final).
+ * ctx: { moduleId, moduleLabel, accent, kind, done }
+ * Returns an Element, or null when there is nothing renderable yet.
+ */
+export function renderModule(moduleId, data, ctx) {
+  try {
+    const fn = RENDERERS[moduleId];
+    if (!fn || !data || typeof data !== 'object') return null;
+    let index = null;
+    const full = {
+      ...ctx,
+      moduleId,
+      // locate() reuses one DOM index per render pass
+      locate: (quote) => {
+        try {
+          if (!index) index = buildIndex(document.body);
+          return !!locateInIndex(index, quote);
+        } catch {
+          return false;
+        }
+      },
+    };
+    const el = fn(data, full);
+    return el || (ctx.done ? emptyNote('Nothing notable surfaced for this piece.') : null);
+  } catch {
+    return ctx && ctx.done ? emptyNote('This result could not be displayed.') : null;
+  }
+}
+
+export const TECHNIQUE_LABELS = LABELS.technique;

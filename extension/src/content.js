@@ -53,9 +53,36 @@ function main() {
 
   if (isYouTubeHost(location)) {
     startYouTubeBridge();
+    // YouTube fires yt-navigate-finish / yt-page-data-updated on initial load and on in-page UI
+    // changes (e.g. opening the transcript panel during extraction). Only re-evaluate when the
+    // video actually changes, never while an evaluation is already in flight.
+    let currentVideo = null;
+    let evaluating = false;
+    let rerun = false;
+    const videoId = () => new URL(location.href).searchParams.get('v');
+    const evaluateVideo = async (force = false) => {
+      const vid = videoId();
+      if (evaluating) {
+        if (vid !== currentVideo) rerun = true; // a different video arrived mid-evaluation
+        return;
+      }
+      if (!force && vid === currentVideo && handle) return;
+      currentVideo = vid;
+      evaluating = true;
+      try {
+        await evaluate();
+      } finally {
+        evaluating = false;
+        if (rerun) {
+          rerun = false;
+          evaluateVideo();
+        }
+      }
+    };
     const onNav = () => {
-      if (isYouTubeWatch(location)) evaluate();
+      if (isYouTubeWatch(location)) evaluateVideo();
       else {
+        currentVideo = null;
         generation++;
         unmount();
       }
@@ -63,9 +90,9 @@ function main() {
     document.addEventListener('yt-navigate-finish', onNav);
     // Captions can arrive after the bridge wait; re-check when YouTube updates page data.
     document.addEventListener('yt-page-data-updated', () => {
-      if (!handle && isYouTubeWatch(location)) evaluate();
+      if (!handle && isYouTubeWatch(location)) evaluateVideo(true);
     });
-    if (isYouTubeWatch(location)) evaluate();
+    if (isYouTubeWatch(location)) evaluateVideo();
   } else {
     evaluate().then((d) => {
       // late-rendering pages: look once more

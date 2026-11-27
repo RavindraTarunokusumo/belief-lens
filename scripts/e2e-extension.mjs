@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CONTENT_TYPES } from '../shared/schemas.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Map(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? true]; }));
@@ -89,9 +90,13 @@ try {
     const triageOk = await runAll.waitFor({ timeout: 30000 }).then(() => true, () => false);
     const bodyText = await page.evaluate(() => {
       const host = [...document.querySelectorAll('*')].find((e) => e.shadowRoot);
-      return host?.shadowRoot?.textContent || '';
+      return [...(host?.shadowRoot?.children || [])]
+        .filter((n) => n.tagName !== 'STYLE')
+        .map((n) => n.textContent)
+        .join(' ');
     });
-    check('Stage 1 triage rendered via real extension', triageOk && bodyText.length > 100, bodyText.replace(/\s+/g, ' ').slice(0, 160));
+    const typeTag = CONTENT_TYPES.find((t) => bodyText.includes(t));
+    check('Stage 1 triage rendered via real extension', triageOk && !!typeTag, `${typeTag} · ${bodyText.replace(/\s+/g, ' ').slice(0, 140)}`);
 
     if (args.get('all')) {
       await page.goto(`${proxy}/dev/fixtures/oped-transit.html`);
@@ -102,9 +107,48 @@ try {
       const marks = await page.waitForFunction(() => document.querySelectorAll('mark[data-belief-lens]').length > 0, null, { timeout: 90000 })
         .then(() => page.evaluate(() => document.querySelectorAll('mark[data-belief-lens]').length), () => 0);
       check('Run All → rhetoric highlights in page DOM', marks > 0, `${marks} marks`);
+      // Let every module finish (closing early would abort in-flight calls).
+      const allDone = await page.getByRole('button', { name: /all 5 complete/i })
+        .waitFor({ timeout: 90000 }).then(() => true, () => false);
+      check('all 5 modules completed', allDone);
     }
   }
   check('no page/console errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
+
+  if (args.get('youtube')) {
+    // Live YouTube: caption detection, transcript extraction (DOM fallback), triage + rhetoric timestamps.
+    const url = typeof args.get('youtube') === 'string' ? args.get('youtube') : 'https://www.youtube.com/watch?v=arj7oStGLkU';
+    const yt = await context.newPage();
+    await yt.goto(url, { waitUntil: 'domcontentloaded' });
+    // EU consent interstitial, if shown: pick the privacy-preserving option.
+    const reject = yt.getByRole('button', { name: /reject all/i }).first();
+    if (await reject.isVisible({ timeout: 4000 }).catch(() => false)) await reject.click();
+    const ytPill = yt.getByText(/transcript ready/i).first();
+    const ytPillOk = await ytPill.waitFor({ timeout: 20000 }).then(() => true, () => false);
+    check('YouTube: "Transcript ready" pill', ytPillOk);
+    if (ytPillOk && args.get('live')) {
+      await ytPill.click();
+      await yt.getByRole('button', { name: /analyze page/i }).click();
+      const ok = await yt.getByRole('button', { name: /run all/i }).waitFor({ timeout: 45000 }).then(() => true, () => false);
+      check('YouTube: transcript extracted + triage rendered', ok);
+      if (ok) {
+        await yt.getByRole('button', { name: /^\s*rhetoric/i }).first().click();
+        const chips = await yt.waitForFunction(() => {
+          const sr = [...document.querySelectorAll('*')].find((e) => e.shadowRoot)?.shadowRoot;
+          return sr && sr.querySelectorAll('.cite-time').length > 0 ? sr.querySelectorAll('.cite-time').length : false;
+        }, null, { timeout: 60000 }).then((h) => h.jsonValue(), () => 0);
+        check('YouTube: rhetoric timestamp chips', chips > 0, `${chips} chips`);
+        if (chips > 0) {
+          const t = await yt.evaluate(() => {
+            const sr = [...document.querySelectorAll('*')].find((e) => e.shadowRoot).shadowRoot;
+            sr.querySelector('.cite-time').click();
+            return new Promise((r) => setTimeout(() => r(document.querySelector('video')?.currentTime ?? -1), 800));
+          });
+          check('YouTube: timestamp chip seeks the video', t > 0, `currentTime=${t.toFixed?.(1)}`);
+        }
+      }
+    }
+  }
   const after = (await fetch(`${proxy}/api/health`).then((r) => r.json())).budget.spentUsd;
   console.log(`spend this run: $${(after - before).toFixed(5)}  (total $${after})`);
 } finally {

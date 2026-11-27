@@ -16,7 +16,7 @@ import { serveStatic } from './static.js';
 import { TELEMETRY_EVENTS, Telemetry } from './telemetry.js';
 
 /**
- * options: { config, dataDir, apiKey, upstreamBase, logger, upstreamTimeoutMs }
+ * options: { config, dataDir, apiKey, upstreamBase, logger, upstreamTimeoutMs, devDir, distDir }
  * All optional; defaults come from config/models.json, env and .env.
  */
 export function createServer(options = {}) {
@@ -32,8 +32,8 @@ export function createServer(options = {}) {
   const telemetry = new Telemetry({ dir: dataDir, logger: log });
   const triageCache = new TriageCache();
   const staticRoots = {
-    '/dev': path.join(REPO_ROOT, 'dev'),
-    '/dist': path.join(REPO_ROOT, 'dist'),
+    '/dev': options.devDir ?? path.join(REPO_ROOT, 'dev'),
+    '/dist': options.distDir ?? path.join(REPO_ROOT, 'dist'),
   };
 
   const server = http.createServer((req, res) => {

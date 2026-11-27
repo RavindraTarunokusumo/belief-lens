@@ -18,6 +18,7 @@
     "@phosphor-icons/core": "^2.1.1"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "linkedom": "^0.18.15"
   }
 }

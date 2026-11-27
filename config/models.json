@@ -1,0 +1,58 @@
+{
+  "$comment": "Single source of truth for model selection. Model IDs must not appear anywhere else in the codebase.",
+  "tiers": {
+    "high": { "model": "google/gemini-4-carbon", "label": "High tier (reasoning)" },
+    "low": { "model": "google/gemini-3.8-flash", "label": "Low tier (fast)" }
+  },
+  "defaults": {
+    "temperature": 0.2,
+    "reasoning": { "effort": "low" }
+  },
+  "routing": {
+    "$comment": "phase 1 = uniform pilot (every call uses routing.triage / routing.modules as-is, no escalation). phase 2 = decision routing (escalation rules applied using Stage 1 scores).",
+    "phase": 2,
+    "triage": "low",
+    "modules": {
+      "core_claim": "low",
+      "fact_spin": "low",
+      "assumptions": "low",
+      "omissions": "low",
+      "rhetoric": "low"
+    },
+    "escalation": {
+      "modules": ["assumptions", "omissions"],
+      "to": "high",
+      "$comment": "Escalate if ANY threshold is met by the Stage 1 hidden scores.",
+      "anyOf": {
+        "ideological_framing_gte": 6,
+        "rhetoric_density_gte": 7,
+        "verifiable_claim_count_gte": 20
+      }
+    }
+  },
+  "limits": {
+    "triageMaxChars": 6000,
+    "moduleMaxChars": 120000,
+    "maxTokens": { "triage": 600, "module": 2000 }
+  },
+  "caching": {
+    "$comment": "Source text is sent as a byte-identical system-message prefix for every module call. explicit=true also adds an OpenRouter cache_control breakpoint on that block.",
+    "explicit": true
+  },
+  "grounding": {
+    "$comment": "OpenRouter web search plugin (~$0.014/search). Off by default to protect budget.",
+    "enabled": false,
+    "modules": ["fact_spin", "omissions"],
+    "maxResults": 3
+  },
+  "budget": {
+    "$comment": "Hard local spend cap in USD tracked from OpenRouter usage.cost. Requests are refused once spent >= capUsd.",
+    "capUsd": 4.0
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8787,
+    "allowedExtensionIds": [],
+    "serveDevPages": true
+  }
+}

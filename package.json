@@ -1,0 +1,23 @@
+{
+  "name": "belief-lens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "On-demand media & framing analysis browser extension (Manifest V3) with an OpenRouter proxy.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node server/index.js",
+    "dev": "node scripts/build.mjs && node server/index.js",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@phosphor-icons/core": "^2.1.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

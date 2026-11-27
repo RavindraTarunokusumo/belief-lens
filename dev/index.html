@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Belief Lens — Dev Fixtures</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#5b5b63; --paper:#fbfaf7; --rule:#d9d6cf; --accent:#1f4e79; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --ink:#ececec; --muted:#a8a8b0; --paper:#16161a; --rule:#33333a; --accent:#8fb8de; }
+  }
+  :root[data-theme="dark"] { --ink:#ececec; --muted:#a8a8b0; --paper:#16161a; --rule:#33333a; --accent:#8fb8de; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family: Arial, sans-serif; line-height:1.5; }
+  main { max-width:680px; margin:0 auto; padding:32px 16px; }
+  h1 { font-size:1.6rem; margin:0 0 .3em; }
+  p.lead { color:var(--muted); margin:0 0 1.5em; }
+  ul { list-style:none; padding:0; margin:0; border-top:1px solid var(--rule); }
+  li { border-bottom:1px solid var(--rule); }
+  li a { display:block; padding:14px 2px; color:var(--accent); text-decoration:none; font-weight:bold; }
+  li a:hover { text-decoration:underline; }
+  li span { display:block; color:var(--muted); font-weight:normal; font-size:.9rem; margin-top:2px; }
+  footer { border-top:1px solid var(--rule); padding:18px 16px; color:var(--muted); font-size:.85rem; text-align:center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Belief Lens — Dev Fixtures</h1>
+  <p class="lead">Local test pages for the Belief Lens extension. All content is fictional.</p>
+  <ul>
+    <li><a href="/dev/fixtures/oped-transit.html">Opinion article: transit column<span>Long-form opinion piece with rhetorical techniques to analyze.</span></a></li>
+    <li><a href="/dev/fixtures/news-harbor.html">News report: harbor dredging<span>Neutral wire-style local news article.</span></a></li>
+    <li><a href="/dev/fixtures/homepage.html">Front page<span>Non-article page; the extension should stay dormant.</span></a></li>
+    <li><a href="/dev/ui-preview/index.html">UI preview (mock data, no API calls)<span>Interface preview with mock data.</span></a></li>
+  </ul>
+</main>
+<footer>
+  <p>&copy; 2026 The Calder Ledger. Fictional sample content for testing.</p>
+</footer>
+</body>
+</html>

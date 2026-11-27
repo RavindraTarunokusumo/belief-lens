@@ -61,6 +61,10 @@ function main() {
       }
     };
     document.addEventListener('yt-navigate-finish', onNav);
+    // Captions can arrive after the bridge wait; re-check when YouTube updates page data.
+    document.addEventListener('yt-page-data-updated', () => {
+      if (!handle && isYouTubeWatch(location)) evaluate();
+    });
     if (isYouTubeWatch(location)) evaluate();
   } else {
     evaluate().then((d) => {

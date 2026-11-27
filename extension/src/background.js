@@ -49,8 +49,12 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (msg) => {
     if (handled) return; // one message per port
     handled = true;
-    const proxyUrl = await getProxyUrl();
-    if (closed) return;
-    await handlePortMessage(msg, post, ac.signal, proxyUrl);
+    try {
+      const proxyUrl = await getProxyUrl();
+      if (closed) return;
+      await handlePortMessage(msg, post, ac.signal, proxyUrl);
+    } catch (err) {
+      post({ event: 'error', data: { code: 'upstream_error', message: String(err?.message || err).slice(0, 200) } });
+    }
   });
 });

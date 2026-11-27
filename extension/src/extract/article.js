@@ -19,7 +19,10 @@ function toIso(s) {
 
 /** Readability HTML -> paragraphs joined by blank lines. */
 export function htmlToParagraphs(doc, html, fallbackText = '') {
-  const box = doc.createElement('div');
+  // Parse in an inert document: assigning innerHTML on an element owned by the live page
+  // would fetch images and fire inline handlers again.
+  const inert = doc.implementation.createHTMLDocument('');
+  const box = inert.createElement('div');
   box.innerHTML = html || '';
   const paras = [];
   for (const el of box.querySelectorAll(BLOCKS)) {

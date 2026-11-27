@@ -13,6 +13,10 @@ export function sseHeaders(extra = {}) {
 /** Writes one event. Returns false if the connection is already gone. */
 export function writeEvent(res, name, data) {
   if (res.writableEnded || res.destroyed) return false;
+  if (name === 'done' || name === 'error') {
+    if (res.terminalSent) return false; // exactly one terminal event per stream
+    res.terminalSent = true;
+  }
   res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
   return true;
 }

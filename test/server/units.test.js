@@ -55,12 +55,17 @@ describe('routing', () => {
     assert.equal(resolveRoute(testConfig(), 'assumptions', null).tier, 'low');
   });
 
-  it('honours per-module base tiers and does not flag escalation when already on the target tier', () => {
+  it('honours per-module base tiers; the rule firing always reports escalated (contract)', () => {
     const cfg = testConfig();
     cfg.routing.modules.assumptions = 'high';
+    cfg.routing.modules.rhetoric = 'high';
     const r = resolveRoute(cfg, 'assumptions', { ideological_framing: 10 });
     assert.equal(r.tier, 'high');
-    assert.equal(r.escalated, false);
+    assert.equal(r.escalated, true);
+    // Not an escalation module, so its configured tier is used as-is.
+    const q = resolveRoute(cfg, 'rhetoric', { ideological_framing: 10 });
+    assert.equal(q.tier, 'high');
+    assert.equal(q.escalated, false);
   });
 
   it('grounding flag and plugins', () => {

@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { loadConfig } from '../../server/config.js';
 import { createServer } from '../../server/index.js';
 
 export const TEST_KEY = 'sk-or-v1-TESTKEY0123456789abcdef';
@@ -24,14 +23,30 @@ export const RESULTS = {
   rhetoric: { overall_tone: 'measured', techniques: [] },
 };
 
+/** Self-contained config fixture: tests never depend on config/models.json values. */
 export function testConfig(patch = {}) {
-  const c = structuredClone(loadConfig());
-  c.budget.capUsd = patch.capUsd ?? 4;
-  c.routing.phase = patch.phase ?? 2;
-  if (patch.explicit !== undefined) c.caching.explicit = patch.explicit;
-  if (patch.grounding) c.grounding = { ...c.grounding, ...patch.grounding };
-  c.server.serveDevPages = patch.serveDevPages ?? true;
-  return c;
+  return {
+    tiers: {
+      high: { model: 'mock/high-model', label: 'High' },
+      low: { model: 'mock/low-model', label: 'Low' },
+    },
+    defaults: { temperature: 0.2, reasoning: { effort: 'low' } },
+    routing: {
+      phase: patch.phase ?? 2,
+      triage: 'low',
+      modules: { core_claim: 'low', fact_spin: 'low', assumptions: 'low', omissions: 'low', rhetoric: 'low' },
+      escalation: {
+        modules: ['assumptions', 'omissions'],
+        to: 'high',
+        anyOf: { ideological_framing_gte: 6, rhetoric_density_gte: 7, verifiable_claim_count_gte: 20 },
+      },
+    },
+    limits: { triageMaxChars: 6000, moduleMaxChars: 120000, maxTokens: { triage: 600, module: 2000 } },
+    caching: { explicit: patch.explicit ?? true },
+    grounding: { enabled: false, modules: ['fact_spin', 'omissions'], maxResults: 3, ...(patch.grounding ?? {}) },
+    budget: { capUsd: patch.capUsd ?? 4 },
+    server: { host: '127.0.0.1', port: 8787, allowedExtensionIds: [], serveDevPages: patch.serveDevPages ?? true },
+  };
 }
 
 /**
@@ -126,6 +141,8 @@ function respond(mock, body, res) {
 }
 
 export async function startApp({ mock, config = testConfig(), apiKey = TEST_KEY, dataDir, upstreamBase, ledger, devDir, distDir } = {}) {
+  // Hard rule: tests must never fall through to the real upstream.
+  if (!mock && !upstreamBase) throw new Error('startApp requires a mock or an explicit upstreamBase');
   const dir = dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'belief-lens-test-'));
   if (ledger) fs.writeFileSync(path.join(dir, 'ledger.json'), JSON.stringify(ledger));
   const server = createServer({ config, dataDir: dir, apiKey, upstreamBase: upstreamBase ?? mock?.baseUrl, logger: () => {}, devDir, distDir });

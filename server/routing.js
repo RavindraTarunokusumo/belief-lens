@@ -25,8 +25,8 @@ export function resolveRoute(config, kind, triage = null) {
   const esc = routing.escalation;
   if (kind !== 'triage' && routing.phase === 2 && esc && esc.modules.includes(kind)) {
     trigger = escalationTrigger(esc.anyOf, triage);
-    // "escalated" means the tier actually changed.
-    if (trigger && tier !== esc.to) {
+    // CONTRACT section 4: when the rule fires, use escalation.to and report escalated = true.
+    if (trigger) {
       tier = esc.to;
       escalated = true;
     }

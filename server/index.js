@@ -46,8 +46,12 @@ export function createServer(options = {}) {
     handle(req, res, pathname).catch((err) => {
       if (err instanceof HttpError) return sendJsonError(res, err.status, err.code, err.message);
       log(`[error] ${method} ${pathname}: ${err?.name || 'Error'}`);
-      if (!res.headersSent) sendJsonError(res, 500, 'bad_request', 'Internal error.');
-      else res.end();
+      if (!res.headersSent) return sendJsonError(res, 500, 'bad_request', 'Internal error.');
+      // Mid-stream failure: still end the SSE stream with exactly one terminal event.
+      if (res.isSse) {
+        writeEvent(res, 'error', { code: 'upstream_error', message: 'Internal proxy error.' });
+      }
+      res.end();
     });
   });
 
@@ -206,6 +210,7 @@ export function createServer(options = {}) {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(upstreamTimeoutMs)]);
 
     res.writeHead(200, sseHeaders(corsHeaders(res)));
+    res.isSse = true;
     writeEvent(res, 'meta', { kind, tier: route.tier, model: route.model, escalated: route.escalated, grounded: route.grounded });
 
     const result = await streamCompletion({

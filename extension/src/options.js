@@ -1,0 +1,84 @@
+import { getJson } from './sse-client.js';
+import { DEFAULT_PROXY_URL } from './relay.js';
+
+const $ = (id) => document.getElementById(id);
+const input = $('proxyUrl');
+const statusEl = $('status');
+const healthEl = $('health');
+
+function setStatus(msg, kind = '') {
+  statusEl.textContent = msg;
+  statusEl.className = kind;
+}
+
+/** Returns the normalized URL or null if not a valid http(s) URL. */
+function parseProxyUrl(raw) {
+  try {
+    const u = new URL(String(raw).trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.origin + u.pathname.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+function renderHealth(h) {
+  const rows = [
+    ['Status', h.ok ? 'OK' : 'Not OK'],
+    ['Phase', String(h.phase)],
+    ['Low tier', h.tiers?.low ?? '?'],
+    ['High tier', h.tiers?.high ?? '?'],
+    [
+      'Budget',
+      h.budget ? `$${Number(h.budget.spentUsd).toFixed(4)} of $${Number(h.budget.capUsd).toFixed(2)}` : '?',
+    ],
+    ['API key on server', h.hasKey ? 'yes' : 'no'],
+  ];
+  healthEl.replaceChildren();
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt');
+    dt.textContent = k;
+    const dd = document.createElement('dd');
+    dd.textContent = v;
+    healthEl.append(dt, dd);
+  }
+  healthEl.hidden = false;
+}
+
+async function load() {
+  try {
+    const { proxyUrl } = await chrome.storage.sync.get({ proxyUrl: DEFAULT_PROXY_URL });
+    input.value = proxyUrl;
+  } catch {
+    input.value = DEFAULT_PROXY_URL;
+  }
+}
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = parseProxyUrl(input.value);
+  if (!url) return setStatus('Enter a valid http:// or https:// URL.', 'bad');
+  try {
+    await chrome.storage.sync.set({ proxyUrl: url });
+    input.value = url;
+    setStatus('Saved.', 'ok');
+  } catch {
+    setStatus('Could not save settings.', 'bad');
+  }
+});
+
+$('test').addEventListener('click', async () => {
+  const url = parseProxyUrl(input.value);
+  healthEl.hidden = true;
+  if (!url) return setStatus('Enter a valid http:// or https:// URL.', 'bad');
+  setStatus('Testing…');
+  try {
+    const h = await getJson({ proxyUrl: url, path: '/api/health' });
+    renderHealth(h);
+    setStatus(h.hasKey ? 'Connected.' : 'Connected, but the server has no API key.', h.hasKey ? 'ok' : 'bad');
+  } catch (err) {
+    setStatus(err.message, 'bad');
+  }
+});
+
+load();

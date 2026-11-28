@@ -7,7 +7,7 @@
 //   node scripts/e2e-extension.mjs --live --panel  # Chrome side panel: open, hand-off, bridge, hand-back (~$0.02)
 //   flags: --headed  --proxy=http://127.0.0.1:8787  --chromium=<path to chrome.exe>  --shots=<dir> (save PNGs of the overlay)
 import { chromium } from 'playwright-core';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +62,14 @@ try {
   if (!sw) sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
   const extId = new URL(sw.url()).host;
   check('MV3 service worker registered', !!extId, sw.url());
+
+  // The build stamps package.json's version into the manifest; the options page shows it.
+  const pkgVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  const opts = await context.newPage();
+  await opts.goto(`chrome-extension://${extId}/options.html`);
+  const verText = await opts.locator('#version').textContent().catch(() => '');
+  check('extension version matches package.json', verText.includes(`v${pkgVersion}`), verText);
+  await opts.close();
 
   // Serve fixtures WITHOUT the dev shim so only the real extension's content script runs.
   await context.route('**/dev/fixtures/*.html', async (route) => {

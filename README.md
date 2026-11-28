@@ -1,5 +1,9 @@
 # Belief Lens
 
+[![Version](https://img.shields.io/github/package-json/v/RavindraTarunokusumo/belief-lens?label=version&color=F2711C)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111111.svg)](LICENSE)
+[![Chrome 116+](https://img.shields.io/badge/Chrome-116%2B-2F3437.svg)](#quick-start)
+
 **On-demand framing analysis for news articles and YouTube videos.** Belief Lens is a Chrome (Manifest V3) extension backed by a small local proxy to [OpenRouter](https://openrouter.ai).
 
 Belief Lens is not a fact-checker or a "truth arbiter". It shows *how* a piece is built:
@@ -152,8 +156,16 @@ docs/        interface contract, screenshots
 - **Fallback sidebar.** When Chrome's side panel isn't available, the sidebar falls back to an in-page version. Page CSS can't move fixed headers or change layouts a site picks from the window width, so those parts sit under it.
 - **Side panel e2e.** Playwright can't look inside Chrome's side panel container. `--panel` confirms a real click opens it, then drives `sidepanel.html?tab=<id>` in a normal tab: the same code over the same port.
 
+## Versioning
+
+The current version is in [`package.json`](package.json). The build stamps it into the extension manifest, and the options page shows it. Changes are listed in [`CHANGELOG.md`](CHANGELOG.md), and each release is tagged `vX.Y.Z` on GitHub.
+
 ## Credits
 
 - [Mozilla Readability](https://github.com/mozilla/readability) (Apache-2.0)
 - [Phosphor Icons](https://phosphoricons.com) (MIT)
 - Inter, Newsreader and JetBrains Mono via [Fontsource](https://fontsource.org) (SIL OFL 1.1; the licenses ship in `dist/extension/licenses/`)
+
+## License
+
+[MIT](LICENSE) © 2026 RavindraTarunokusumo

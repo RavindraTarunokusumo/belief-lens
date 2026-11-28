@@ -1,7 +1,7 @@
 // Build the extension into dist/extension (load-unpacked dir) plus dev helpers.
 //   node scripts/build.mjs [--watch] [--minify]
 import { build, context } from 'esbuild';
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,7 +39,12 @@ if (existsSync(p('dev/ui-preview/preview.js'))) {
 
 function copyStatic() {
   mkdirSync(p('dist/extension'), { recursive: true });
-  cpSync(p('extension/manifest.json'), p('dist/extension/manifest.json'));
+  // package.json is the single source of the version; the shipped manifest always matches it.
+  const pkg = JSON.parse(readFileSync(p('package.json'), 'utf8'));
+  const manifest = JSON.parse(readFileSync(p('extension/manifest.json'), 'utf8'));
+  manifest.version = pkg.version;
+  writeFileSync(p('dist/extension/manifest.json'), `${JSON.stringify(manifest, null, 2)}
+`);
   cpSync(p('extension/options.html'), p('dist/extension/options.html'));
   cpSync(p('extension/sidepanel.html'), p('dist/extension/sidepanel.html'));
   cpSync(p('extension/icons'), p('dist/extension/icons'), { recursive: true });

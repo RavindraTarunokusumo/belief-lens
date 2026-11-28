@@ -5,6 +5,13 @@ import { ensureFonts } from './ui/fonts.js';
 ensureFonts(document);
 
 const $ = (id) => document.getElementById(id);
+
+try {
+  const v = chrome.runtime.getManifest().version;
+  $('version').textContent = `Belief Lens v${v} · MIT License`;
+} catch {
+  /* dev page without the extension runtime */
+}
 const input = $('proxyUrl');
 const statusEl = $('status');
 const healthEl = $('health');

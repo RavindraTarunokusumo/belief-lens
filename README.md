@@ -67,15 +67,6 @@ The extension talks to the proxy at `http://127.0.0.1:8787` by default. You can 
 
 ## How it works
 
-```
-┌──────────────── browser ────────────────┐        ┌───────── local proxy ─────────┐        ┌────────────┐
-│ content.js   detect · extract · overlay │  port  │ server/   127.0.0.1:8787       │ HTTPS  │ OpenRouter │
-│ sidepanel.js the same UI in Chrome's    │ ─────▶ │  origin guard · budget cap     │ ─────▶ │            │
-│              side panel                 │ ◀───── │  routing · prompts · SSE       │ ◀───── │            │
-│ background.js relay to the proxy        │  SSE   └────────────────────────────────┘ stream └────────────┘
-└─────────────────────────────────────────┘
-```
-
 - **The API key never reaches the browser.** It lives only in the proxy's `.env`, and is never logged or returned. The proxy binds to `127.0.0.1`. It only accepts requests from the extension (`chrome-extension://…`, optionally pinned to specific IDs) or its own dev origin, and requires `Content-Type: application/json`. That way websites can't spend your budget through it.
 - **Structured, streaming output.** Every model call uses a strict JSON schema (`shared/schemas.js`) and streams over server-sent events. The UI renders partial JSON as it arrives.
 - **Two model tiers, chosen per call.** The overview call returns hidden scores: rhetoric density, ideological framing, and the number of checkable claims. When any score crosses its threshold, Assumption X-Ray and Omission Radar escalate from the fast tier to the reasoning tier. Everything else stays on the fast tier.

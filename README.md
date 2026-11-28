@@ -42,11 +42,6 @@ Every finding cites the passage it came from. On articles, clicking a citation s
 
 **Sidebar view:** the sidebar button moves the analysis into Chrome's side panel. Chrome narrows the page for it, so the site reflows beside your results instead of sitting under them. Finished results move with you, and analyses still running resume in the panel. Minimizing or choosing "Back to floating" hands everything back to the page.
 
-**Design:**
-- **Look:** warm paper surfaces, hairlines and charcoal ink, with one orange accent for attention, live state and in-page highlights.
-- **Type:** Inter for interface text, Newsreader for reading-length text, JetBrains Mono for numbers.
-- **Isolation:** the UI lives in a Shadow DOM, so pages can't restyle it and it never restyles the page.
-
 ## Quick start
 
 You need:

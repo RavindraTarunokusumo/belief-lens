@@ -6,5 +6,6 @@ dist/
 server/data/
 *.log
 .DS_Store
-.claude/worktrees/
-.claude/settings.local.json
+
+# local tooling
+.claude/

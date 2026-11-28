@@ -1,15 +1,15 @@
-# Belief Lens — Integration Contract
+# Belief Lens — Interface Contract
 
-This is the fixed interface between the three parts of the codebase. Each part is owned by a separate branch/worktree. **Do not change anything in this file, `shared/`, or `config/` from a feature branch**. If something here is wrong, note it in your final report instead.
+The interfaces between the parts of the codebase: the local proxy, the extension's service worker and content script, the side panel, and the UI. Change these together. `shared/` and `config/` are shared by every part.
 
 ```
-config/models.json      model tiers, routing, limits, budget  (owner: main)
-shared/schemas.js       MODULES registry + JSON schemas        (owner: main)
-server/                 OpenRouter proxy                        (owner: feat/server)
-extension/              MV3 extension: manifest, SW, extraction (owner: feat/extension)
-extension/src/ui/       Shadow-DOM overlay UI                   (owner: feat/ui)
-scripts/build.mjs       esbuild build                           (owner: feat/extension)
-dev/                    fixtures + chrome shim for browser QA   (fixtures: main; chrome-shim: feat/extension)
+config/models.json      model tiers, routing, limits, budget
+shared/schemas.js       MODULES registry + JSON schemas
+server/                 OpenRouter proxy
+extension/              MV3 extension: manifest, service worker, content script, extraction, side panel
+extension/src/ui/       Shadow-DOM UI (floating overlay and side panel)
+scripts/build.mjs       esbuild build
+dev/                    fixtures, chrome shim, canned-stream UI preview
 test/                   node:test tests (test/server/*, test/extension/*, test/ui/*)
 ```
 
@@ -89,7 +89,7 @@ Every module call for the same source sends a **byte-identical** first system me
 `[ANALYST PREAMBLE (constant)] + [SOURCE BLOCK]` where the source block contains metadata then the text.
 For videos the text is rendered as lines `[t=SECONDS] caption text` (integer seconds). Module-specific instructions go in a **following** user message. With `caching.explicit`, the system message is sent as a content-part array with `cache_control: { type: "ephemeral" }` on the source part.
 
-Framing rule (from the brief): prompts and UI copy describe *structure, framing, premises and omissions* — never true/false verdicts.
+Framing rule: prompts and UI copy describe *structure, framing, premises and omissions* — never true/false verdicts.
 
 ## 4. Routing
 
@@ -111,13 +111,13 @@ Content script opens `chrome.runtime.connect({ name: 'belief-lens' })` **per req
 SW posts back `{ event: 'meta'|'delta'|'done'|'error', data }` mirroring the SSE stream, then disconnects after a terminal event. If the content script disconnects first, the SW aborts the fetch.
 SW reads `proxyUrl` from `chrome.storage.sync` (default `http://127.0.0.1:8787`). Options page edits it.
 
-### `extension/src/sse-client.js` (feat/extension)
+### `extension/src/sse-client.js`
 ```js
 export async function streamFromProxy({ proxyUrl, path, body, onEvent, signal })  // onEvent(name, data)
 ```
 Used by both the service worker and `dev/chrome-shim.js`. Guarantees exactly one terminal event.
 
-### `extension/src/client.js` (feat/extension) — what the UI receives
+### `extension/src/client.js` — what the UI receives
 ```js
 export function createClient({ getSource }) => ({
   runTriage({ onMeta, onDelta, onDone, onError }) => abortFn,
@@ -128,42 +128,63 @@ export function createClient({ getSource }) => ({
 ```
 `getSource()` is async and cached (extraction runs on first Analyze click, not at page load).
 
-### `extension/src/ui/index.js` (feat/ui) — what content.js calls
+### `extension/src/ui/index.js` — what content.js calls
 ```js
 export function mountOverlay({ detection, client, sourceKind }) => { unmount(), update(detection) }
 // detection: { kind: 'article'|'video', label: string /* e.g. "Article · 6 min read" | "Transcript ready" */ }
 ```
-The UI owns: Shadow DOM host, dormant pill, Stage 1 header card (content type tag, TL;DR, hidden-score–driven
-highlighting of `recommended_modules`), control bar ([Run All 5] + 5 toggle pills), five accordion drawers,
+The UI owns: Shadow DOM host (floating card; the sidebar button opens Chrome's native side panel, see §6, falling back to an in-page sidebar that pushes the page via `html[data-belief-lens-push]` → `margin-right: 440px; position: relative`; preference in `chrome.storage.sync` key `beliefLensSidebar`), dormant pill, Stage 1 header card (content type tag, TL;DR, hidden-score–driven
+highlighting of `recommended_modules`), control bar ([Run All 5] + progress), five module rows (icon, label, description, Run cue) that double as accordion drawers,
 skeleton shimmers, streaming partial-JSON rendering, error states, and anchors:
 - article anchors: find `anchor.quote` in page DOM text (whitespace/quote-normalized) and wrap matches in
   `<mark data-belief-lens>` (styles inline, outside the shadow root); clicking a citation scrolls to it.
   Rhetoric techniques are highlighted in the page automatically when that drawer completes.
 - video anchors: clickable `mm:ss` chips that set `document.querySelector('video').currentTime = t`.
 
-### Detection (feat/extension) — `extension/src/extract/detect.js`
+### Detection — `extension/src/extract/detect.js`
 ```js
 export function detect(doc = document, loc = location) => null | { kind, label }
 ```
 Article: `isProbablyReaderable` + ≥ 250 words; label `Article · N min read` (230 wpm).
 YouTube watch page (`/watch?v=`): label `Transcript ready` once caption tracks are found, else `null`.
 
-### Extraction (feat/extension)
+### Extraction
 - `extension/src/extract/article.js` → `extractArticle(doc) => Source` via `@mozilla/readability` on a clone.
 - `extension/src/extract/youtube.js` → `extractYouTube() => Promise<Source>`: caption tracks from
   `ytInitialPlayerResponse` (read via a MAIN-world script/bridge), fetched as `fmt=json3`; fallback: open and scrape
   the transcript panel (`ytd-transcript-segment-renderer`). Handles SPA navigation (`yt-navigate-finish`).
 
-### Build (feat/extension) — `scripts/build.mjs`
+### Build — `scripts/build.mjs`
 esbuild → `dist/extension/` (load-unpacked dir): `manifest.json`, `background.js` (esm), `content.js` (iife),
 `yt-main.js` (MAIN world, iife), `options.html/js`, `icons/*.png`. Also `dist/dev/chrome-shim.js` (iife).
 Loaders: `.svg` → `text`, `.css` → `text`, `.woff2` → `binary` (the UI imports Phosphor SVGs from
 `@phosphor-icons/core/assets/bold/<name>-bold.svg` and its stylesheet as strings; `ui/fonts.js` bundles the
-DESIGN.md typefaces and registers them on `document.fonts` as private `BL …` families, since `@font-face`
-is ignored inside a shadow root). Visual language: `DESIGN.md`.
+UI typefaces (Inter, Newsreader, JetBrains Mono) and registers them on `document.fonts` as private `BL …` families, since `@font-face`
+is ignored inside a shadow root). Design tokens: top of `extension/src/ui/styles.css`.
 
 ### Dev harness (browser QA without loading the extension)
 The server serves `dev/` at `/dev/*` and `dist/` at `/dist/*` when `server.serveDevPages` is true.
 Fixture pages include `<script src="/dist/dev/chrome-shim.js"></script>` then `<script src="/dist/extension/content.js"></script>`.
 The shim defines a minimal `globalThis.chrome` (`runtime.connect`, `storage.sync.get`) that talks to the
 same-origin proxy using `streamFromProxy`.
+
+## 6. Native side panel
+
+- **Open:** content script → `chrome.runtime.sendMessage({ type: 'openSidePanel' })` from the dock click (the user gesture). The SW calls `sidePanel.setOptions({ tabId, path: 'sidepanel.html?tab=<id>', enabled: true })` (not awaited), then `sidePanel.open({ tabId })` and replies `{ ok }`.
+- **Success test:** the overlay hides only after the panel connects and says hello, within 4s. Otherwise it uses the in-page sidebar.
+- **Port:** the panel → `chrome.tabs.connect(tabId, { name: 'belief-lens-panel', frameId: 0 })`. Requests are `{ id, op, args }` → `{ id, ok, result | error }`:
+
+| op | args | result |
+|---|---|---|
+| `hello` | — | `{ detection, snapshot, url }` (snapshot = hand-off from the overlay) |
+| `getSource` | — | `Source` (§1), extracted and cached in the tab |
+| `locate` | `{ quotes: string[] }` | `boolean[]` (found in page DOM) |
+| `mark` | `{ quote, module, label }` | marks + scrolls to the passage |
+| `seek` | `{ t }` | seeks the page's `<video>` |
+| `highlight` | `{ module, items: [{ quote, label }] }` | replaces that module's marks |
+| `clear` | `{ module? }` | removes marks |
+| `state` | `{ snapshot }` | panel's last settled state (restored if the panel closes) |
+| `leave` | `{ show: 'pill'\|'panel'\|'none', snapshot }` | what the tab shows when the panel closes |
+
+- **Tab → panel events:** `{ event: 'pageChanged', detection, url }` (SPA navigation; `detection: null` = nothing to analyse) and `{ event: 'superseded' }` (another panel took the tab; do not reconnect). After a full navigation the panel reconnects to the new content script.
+- **Snapshot:** `{ v: 1, stage: 'idle'|'ready', detection, kind, triage, mods: { [id]: { status, open, result, meta, usage, latencyMs, error } } }`. `streaming` modules resume in the panel; when returning to the overlay they come back `idle`.

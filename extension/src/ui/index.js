@@ -1,5 +1,8 @@
-// Belief Lens — Shadow-DOM corner overlay.
-//   mountOverlay({ detection, client, sourceKind }) => { unmount(), update(detection) }
+// Belief Lens — Shadow-DOM analysis UI.
+//   mountOverlay({ detection, client, sourceKind, mode, page, initialState, onDock, onUndock, onMinimize, onClose, onState })
+//     => { unmount(), update(detection), restore(snapshot, { show }), dismiss(), exportState() }
+// mode 'floating' (default): corner pill + floating card in the page (content script).
+// mode 'embedded': the full panel inside Chrome's native side panel page (sidepanel.js); `page` proxies the tab.
 // See docs/CONTRACT.md §2 (SSE events) and §5 (client + UI interfaces).
 
 import { MODULES, CONTENT_TYPES } from '../../../shared/schemas.js';
@@ -8,7 +11,8 @@ import { icon } from './icons.js';
 import { ensureFonts } from './fonts.js';
 import { h, clear, renderModule, techniqueLabel } from './render.js';
 import { parsePartialJson } from './partial-json.js';
-import { clearHighlights, ensureMarks, forgetRegistry, HOST_ATTR } from './anchors.js';
+import { HOST_ATTR } from './anchors.js';
+import { localPage, quotesIn } from './page.js';
 
 export { parsePartialJson } from './partial-json.js';
 
@@ -16,6 +20,107 @@ const HOST_STYLE =
   'all: initial !important; position: fixed !important; right: 16px !important; bottom: 16px !important; ' +
   'z-index: 2147483647 !important; display: block !important;';
 const HOST_HIDDEN_STYLE = 'all: initial !important; display: none !important;';
+// Embedded (side panel page): fill that document's viewport exactly, independent of <body> layout.
+const HOST_EMBEDDED_STYLE = 'all: initial; display: block; position: fixed; top: 0; right: 0; bottom: 0; left: 0;';
+// Sidebar view: the host docks to the right edge at full viewport height (overlaying the page, never reflowing it).
+const HOST_SIDEBAR_STYLE =
+  'all: initial !important; position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; ' +
+  'z-index: 2147483647 !important; display: block !important;';
+const PREF_KEY = 'beliefLensSidebar';
+const SIDEBAR_W = 440; // px; also drives the panel width via --sidebar-w
+const MIN_PAGE_W = 480; // below this much remaining width the sidebar overlays instead of squeezing the page
+const PUSH_ATTR = 'data-belief-lens-push';
+const PUSH_STYLE_ATTR = 'data-belief-lens-style';
+
+/**
+ * Push the host page aside while the sidebar is open: a right margin on <html> narrows the page's
+ * normal flow, and position:relative makes <html> the containing block for absolutely positioned app
+ * roots (e.g. YouTube's ytd-app), so they narrow too. One injected rule keyed on an attribute, so turning
+ * it off restores the page's own styles exactly. Page CSS cannot move position:fixed chrome (it is
+ * viewport-relative) or change layouts chosen by viewport media queries; those parts stay under the sheet.
+ */
+const pagePush = {
+  active: false,
+  ensureStyle() {
+    if (document.querySelector(`style[${PUSH_STYLE_ATTR}]`)) return;
+    const st = document.createElement('style');
+    st.setAttribute(PUSH_STYLE_ATTR, '');
+    st.textContent =
+      `html[${PUSH_ATTR}] { margin-right: ${SIDEBAR_W}px !important; position: relative !important; transition: margin-right .6s cubic-bezier(.16,1,.3,1) !important; }` +
+      `html[${PUSH_ATTR}="off"] { margin-right: 0 !important; }`;
+    (document.head || document.documentElement).appendChild(st);
+  },
+  set(on) {
+    const de = document.documentElement;
+    if (!de) return;
+    if (on === this.active) return;
+    this.active = on;
+    try {
+      if (on) {
+        this.ensureStyle();
+        de.setAttribute(PUSH_ATTR, 'off'); // start from 0 so the margin animates in
+        void de.offsetWidth;
+        de.setAttribute(PUSH_ATTR, 'on');
+      } else {
+        de.setAttribute(PUSH_ATTR, 'off'); // animate back to 0, then drop the hook entirely
+        setTimeout(() => {
+          if (!this.active && de.getAttribute(PUSH_ATTR) === 'off') de.removeAttribute(PUSH_ATTR);
+        }, 650);
+      }
+      // Pages that size themselves in JS (e.g. YouTube's player) re-measure on resize.
+      const nudge = () => {
+        try {
+          window.dispatchEvent(new Event('resize'));
+        } catch {
+          /* ignore */
+        }
+      };
+      nudge();
+      setTimeout(nudge, 650);
+    } catch {
+      /* never break the host page */
+    }
+  },
+  remove() {
+    this.active = false;
+    try {
+      const de = document.documentElement;
+      const was = de && de.hasAttribute(PUSH_ATTR);
+      if (was) de.removeAttribute(PUSH_ATTR);
+      document.querySelectorAll(`style[${PUSH_STYLE_ATTR}]`).forEach((n) => n.remove());
+      if (was) window.dispatchEvent(new Event('resize'));
+    } catch {
+      /* ignore */
+    }
+  },
+};
+
+const viewportW = () => {
+  const w = Number(globalThis.innerWidth) || (document.documentElement && document.documentElement.clientWidth) || 0;
+  return w > 0 ? w : 1280;
+};
+
+/** Remembered view preference (chrome.storage.sync; local to the browser profile, never a network call). */
+const prefs = {
+  async getSidebar() {
+    try {
+      const area = globalThis.chrome && chrome.storage && chrome.storage.sync;
+      if (!area || typeof area.get !== 'function') return false;
+      const got = await area.get({ [PREF_KEY]: false });
+      return !!(got && got[PREF_KEY]);
+    } catch {
+      return false;
+    }
+  },
+  setSidebar(v) {
+    try {
+      const area = globalThis.chrome && chrome.storage && chrome.storage.sync;
+      if (area && typeof area.set === 'function') Promise.resolve(area.set({ [PREF_KEY]: !!v })).catch(() => {});
+    } catch {
+      /* preference is best-effort */
+    }
+  },
+};
 
 const MOD_BY_ID = Object.fromEntries(MODULES.map((m) => [m.id, m]));
 const MOD_IDS = MODULES.map((m) => m.id);
@@ -46,7 +151,7 @@ function formatCost(c) {
   return `$${n < 0.01 ? n.toFixed(4) : n.toFixed(3)}`;
 }
 
-/** Key-value rows for a finished module (DESIGN.md `.facts`): tokens, cost, time, tier. */
+/** Key-value rows for a finished module (`.facts` list): tokens, cost, time, tier. */
 function usageFacts(mod) {
   const u = isObj(mod.usage) ? mod.usage : {};
   const rows = [];
@@ -77,10 +182,24 @@ const freshMod = () => ({
 const resetMod = (m) => Object.assign(m, freshMod(), { run: m.run });
 const freshTriage = () => ({ text: '', result: null, meta: null, error: null, abort: null });
 
-export function mountOverlay({ detection, client, sourceKind } = {}) {
+export function mountOverlay({
+  detection,
+  client,
+  sourceKind,
+  mode = 'floating',
+  page = localPage(),
+  initialState = null,
+  onDock = null, // floating: (snapshot) => Promise<boolean>; true = Chrome's side panel took over
+  onUndock = null, // embedded: (snapshot) => void
+  onMinimize = null, // embedded: (snapshot) => void
+  onClose = null, // embedded: () => void
+  onState = null, // embedded: (snapshot) => void, after every settled change
+} = {}) {
+  const embedded = mode === 'embedded';
   // A re-injected content script must not stack overlays.
   try {
     document.querySelectorAll(`[${HOST_ATTR}]`).forEach((n) => n.remove());
+    pagePush.remove(); // a previous copy of the content script may have left the page pushed
   } catch {
     /* ignore */
   }
@@ -88,7 +207,11 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   let det = detection && typeof detection === 'object' ? detection : { kind: 'article', label: 'Analyze this page' };
   let kind = sourceKind || det.kind || 'article';
   let alive = true;
-  let view = 'pill'; // 'pill' | 'panel'
+  let view = embedded ? 'panel' : 'pill'; // 'pill' | 'panel'
+  let docked = false; // floating mode: preference for the sidebar view
+  let cssDocked = false; // floating mode: in-page sidebar (fallback when the native side panel is unavailable)
+  let native = false; // floating mode: hidden because Chrome's side panel shows this analysis
+  let dismissed = false;
   let stage = 'idle'; // idle | triage | ready | error
   let triageRun = 0;
   let tri = freshTriage();
@@ -108,7 +231,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   // button"), so the pill impression is held and only reported once the user opens the panel.
   let pillShownPending = false;
   const notePillShown = () => {
-    pillShownPending = true;
+    if (!embedded) pillShownPending = true;
   };
   const flushPillShown = () => {
     if (!pillShownPending) return;
@@ -149,13 +272,13 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   ensureFonts(document);
   const host = document.createElement('div');
   host.setAttribute(HOST_ATTR, '1');
-  host.setAttribute('style', HOST_STYLE);
+  host.setAttribute('style', embedded ? HOST_EMBEDDED_STYLE : HOST_STYLE);
   const shadow = host.attachShadow({ mode: 'open' });
   const styleEl = document.createElement('style');
   styleEl.textContent = css;
   shadow.appendChild(styleEl);
 
-  const rootEl = h('div', { class: 'root' });
+  const rootEl = h('div', { class: embedded ? 'root embedded' : 'root', style: `--sidebar-w:${SIDEBAR_W}px` });
   shadow.appendChild(rootEl);
 
   // pill
@@ -174,20 +297,21 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   brandMark.innerHTML =
     '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
     '<circle cx="7" cy="7" r="5"/><path d="M10.8 10.8 14.5 14.5"/></svg>';
-  const minBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Minimize', 'aria-label': 'Minimize Belief Lens', onclick: () => showPanel(false) }, icon('minus'));
-  const closeBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Close', 'aria-label': 'Close Belief Lens', onclick: () => dismiss() }, icon('x'));
+  const dockBtn = h('button', { class: 'icon-btn dock', type: 'button', 'aria-pressed': 'false', onclick: () => toggleDock() });
+  const minBtn = h('button', { class: 'icon-btn min', type: 'button', title: 'Minimize', 'aria-label': 'Minimize Belief Lens', onclick: () => minimize() }, icon('minus'));
+  const closeBtn = h('button', { class: 'icon-btn close', type: 'button', title: 'Close', 'aria-label': 'Close Belief Lens', onclick: () => closeAll() }, icon('x'));
   const header = h(
     'header',
     { class: 'panel-head' },
     h('div', { class: 'brand' }, brandMark, h('span', { class: 'wordmark', text: 'Belief Lens' })),
-    h('div', { class: 'head-actions' }, minBtn, closeBtn),
+    h('div', { class: 'head-actions' }, dockBtn, minBtn, closeBtn),
   );
 
   // intro (stage 0 inside the panel)
   const introKicker = h('span', { class: 'tag grey kicker', style: '--i:0' });
   const analyzeBtn = h(
     'button',
-    { class: 'btn primary big', type: 'button', style: '--i:3', onclick: () => startTriage() },
+    { class: 'btn primary big cta', type: 'button', style: '--i:3', onclick: () => startTriage() },
     h('span', { text: 'Analyze page' }),
   );
   const intro = h(
@@ -203,66 +327,44 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   // stage 1 card
   const triageCard = h('section', { class: 'card', hidden: true, 'aria-live': 'polite' });
 
-  // control bar
-  const runAllBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => runAll() });
-  const hintEl = h('p', { class: 'hint', 'aria-live': 'polite' });
+  // control bar: Run All + one fixed-height status line (no hover-swapped copy, so the bar never jumps)
+  const runAllBtn = h('button', { class: 'btn primary run-all', type: 'button', onclick: () => runAll() });
+  const sugEl = h('p', { class: 'ctl-note' });
   const railFill = h('span', { class: 'rail-fill' });
   const countEl = h('output', { class: 'count' });
   const progressEl = h('div', { class: 'progress', title: 'Analyses complete' }, h('span', { class: 'rail', 'aria-hidden': 'true' }, railFill), countEl);
-  const mpills = {};
-  const pillsWrap = h('div', { class: 'pills', role: 'group', 'aria-label': 'Analyses' });
-  for (const m of MODULES) {
-    const btn = h(
-      'button',
-      {
-        class: 'mpill',
-        type: 'button',
-        style: `--accent:${m.accent}`,
-        'aria-pressed': 'false',
-        onclick: () => onPillClick(m.id),
-        onmouseenter: () => setHint(m.id),
-        onfocus: () => setHint(m.id),
-        onmouseleave: () => setHint(null),
-        onblur: () => setHint(null),
-      },
-      h('span', { class: 'sw', 'aria-hidden': 'true' }),
-      h('span', { class: 'mpill-label', text: m.short }),
-      h('span', { class: 'mpill-state' }),
-    );
-    mpills[m.id] = btn;
-    pillsWrap.appendChild(btn);
-  }
-  const controls = h('section', { class: 'controls', hidden: true }, runAllBtn, pillsWrap, h('div', { class: 'ctl-foot' }, hintEl, progressEl));
+  const controls = h('section', { class: 'controls', hidden: true }, runAllBtn, h('div', { class: 'ctl-foot' }, sugEl, progressEl));
 
-  // drawers
-  const drawersEl = h('section', { class: 'drawers', hidden: true });
+  // module rows: each row is the module's run control, live status and accordion in one
+  const drawersEl = h('section', { class: 'drawers', hidden: true, role: 'list', 'aria-label': 'Analyses' });
   const drawers = {};
   MODULES.forEach((m, i) => {
     const statusEl = h('span', { class: 'status' });
     const tierSlot = h('span', { class: 'tier-slot' });
+    const subEl = h('span', { class: 'drawer-sub' });
     const toggle = h(
       'button',
-      { class: 'drawer-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => toggleDrawer(m.id) },
-      h('span', { class: 'sw', 'aria-hidden': 'true' }),
-      h('span', { class: 'drawer-title' }, h('span', { class: 't', text: m.label }), tierSlot),
+      { class: 'drawer-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => onRowClick(m.id) },
+      h('span', { class: 'mod-ico', 'aria-hidden': 'true' }, icon(m.icon), h('span', { class: 'ring' })),
+      h('span', { class: 'drawer-main' }, h('span', { class: 'drawer-title' }, h('span', { class: 't', text: m.label }), tierSlot), subEl),
       statusEl,
       icon('caret-down', 'caret'),
     );
     const content = h('div', { class: 'drawer-content' });
     const bodyWrap = h('div', { class: 'drawer-body' }, h('div', { class: 'drawer-inner' }, content));
-    const el = h('article', { class: 'drawer', style: `--accent:${m.accent};--i:${i}`, hidden: true }, h('div', { class: 'drawer-head' }, toggle), bodyWrap);
-    drawers[m.id] = { el, toggle, statusEl, tierSlot, content, bodyWrap };
+    const el = h('article', { class: 'drawer idle', role: 'listitem', style: `--i:${i}` }, h('div', { class: 'drawer-head' }, toggle), bodyWrap);
+    drawers[m.id] = { el, toggle, statusEl, tierSlot, subEl, content, bodyWrap };
     drawersEl.appendChild(el);
   });
 
   const foot = h('p', { class: 'foot', hidden: true, text: 'Describes framing and structure, not verdicts. Read the source and decide for yourself.' });
   const live = h('div', { class: 'sr-only', 'aria-live': 'polite' });
   const bodyEl = h('div', { class: 'panel-body' }, intro, triageCard, controls, drawersEl, foot);
-  const panel = h('section', { class: 'panel', role: 'dialog', 'aria-label': 'Belief Lens analysis', tabindex: '-1', hidden: true }, header, bodyEl, live);
+  const panel = h('section', { class: 'panel', role: embedded ? 'region' : 'dialog', 'aria-label': 'Belief Lens analysis', tabindex: '-1', hidden: !embedded }, header, bodyEl, live);
   panel.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
-      showPanel(false);
+      minimize();
     }
   });
   rootEl.append(pillBtn, panel);
@@ -280,7 +382,19 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
 
   // ---------- view ----------
   function showPanel(open) {
-    if (open) flushPillShown();
+    if (embedded) return;
+    if (open) {
+      flushPillShown();
+      // The remembered sidebar preference opens Chrome's side panel straight from this click
+      // (a user gesture), or the in-page sidebar where the native panel isn't available.
+      if (docked && !cssDocked) {
+        if (onDock) {
+          tryNativeDock();
+          return;
+        }
+        cssDocked = true;
+      }
+    }
     view = open ? 'panel' : 'pill';
     renderView();
     try {
@@ -292,8 +406,115 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
 
   function renderView() {
     panel.hidden = view !== 'panel';
-    pillBtn.hidden = view === 'panel';
+    pillBtn.hidden = view === 'panel' || embedded;
     pillBtn.setAttribute('aria-expanded', String(view === 'panel'));
+    const asSidebar = !embedded && view === 'panel' && cssDocked;
+    rootEl.classList.toggle('sidebar', asSidebar);
+    if (!dismissed && !embedded) host.setAttribute('style', native ? HOST_HIDDEN_STYLE : asSidebar ? HOST_SIDEBAR_STYLE : HOST_STYLE);
+    renderPush();
+    renderDockBtn();
+  }
+
+  // The sidebar pushes the page aside when there is room; on narrow windows it overlays instead.
+  function renderPush() {
+    const want = alive && !embedded && !native && !dismissed && view === 'panel' && cssDocked && viewportW() - SIDEBAR_W >= MIN_PAGE_W;
+    rootEl.classList.toggle('pushing', want);
+    pagePush.set(want);
+  }
+  const onResize = () => safe(renderPush);
+  try {
+    window.addEventListener('resize', onResize);
+  } catch {
+    /* ignore */
+  }
+
+  function renderDockBtn() {
+    const on = embedded || cssDocked;
+    if (dockBtn.dataset.docked === String(on)) return;
+    dockBtn.dataset.docked = String(on);
+    const label = on ? 'Back to floating panel' : 'Expand to sidebar';
+    dockBtn.setAttribute('aria-pressed', String(on));
+    dockBtn.setAttribute('aria-label', label);
+    dockBtn.title = label;
+    clear(dockBtn);
+    dockBtn.appendChild(icon(on ? 'arrows-in-simple' : 'sidebar-simple'));
+  }
+
+  function toggleDock() {
+    if (embedded) {
+      prefs.setSidebar(false);
+      if (onUndock) onUndock(exportState());
+      return;
+    }
+    if (cssDocked) {
+      cssDocked = false;
+      docked = false;
+      prefs.setSidebar(false);
+      renderView();
+      focusDock();
+      return;
+    }
+    docked = true;
+    prefs.setSidebar(true);
+    if (onDock) tryNativeDock();
+    else enterCssDock();
+  }
+
+  function focusDock() {
+    try {
+      dockBtn.focus({ preventScroll: true });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Prefer Chrome's native side panel (it resizes the viewport, so every site reflows). If Chrome
+  // refuses (no API, no user gesture, old version), fall back to the in-page sidebar that pushes the page.
+  function tryNativeDock() {
+    const snap = exportState();
+    let settled = false;
+    Promise.resolve()
+      .then(() => onDock(snap))
+      .catch(() => false)
+      .then((ok) => {
+        if (settled || !alive) return;
+        settled = true;
+        if (ok) enterNative();
+        else enterCssDock();
+      });
+  }
+
+  function enterNative() {
+    flushPillShown();
+    abortAll(); // in-flight analyses resume in the side panel, which received the snapshot
+    native = true;
+    cssDocked = false;
+    view = 'pill';
+    renderView();
+  }
+
+  function enterCssDock() {
+    cssDocked = true;
+    native = false;
+    view = 'panel';
+    renderView();
+    focusDock();
+  }
+
+  function minimize() {
+    if (embedded) {
+      if (onMinimize) onMinimize(exportState());
+      return;
+    }
+    showPanel(false);
+  }
+
+  function closeAll() {
+    if (embedded) {
+      if (onClose) onClose();
+      return;
+    }
+    dismiss();
   }
 
   function renderPill() {
@@ -309,16 +530,25 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     intro.hidden = stage !== 'idle';
     triageCard.hidden = stage === 'idle';
     controls.hidden = stage !== 'ready';
-    const anyRun = MOD_IDS.some((id) => mods[id].status !== 'idle');
-    drawersEl.hidden = stage !== 'ready' || !anyRun;
+    drawersEl.hidden = stage !== 'ready';
     foot.hidden = stage !== 'ready';
+    renderBusy();
+  }
+
+  // Loading: an indeterminate Signal Orange bar under the header while anything is in flight.
+  function renderBusy() {
+    const busy = stage === 'triage' || MOD_IDS.some((id) => mods[id].status === 'streaming');
+    header.classList.toggle('busy', busy);
+    progressEl.classList.toggle('busy', busy);
   }
 
   function dismiss() {
     abortAll();
-    clearHighlights(document.body);
-    forgetRegistry();
-    host.setAttribute('style', HOST_HIDDEN_STYLE);
+    page.clear();
+    dismissed = true;
+    native = false;
+    if (!embedded) host.setAttribute('style', HOST_HIDDEN_STYLE);
+    pagePush.remove();
   }
 
   // ---------- Stage 1 ----------
@@ -368,8 +598,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   function startTriage() {
     if (stage === 'triage') return;
     abortAll(); // also invalidates any older run
-    clearHighlights(document.body);
-    forgetRegistry();
+    page.clear();
     for (const id of MOD_IDS) {
       resetMod(mods[id]);
       drawers[id].bodySig = null;
@@ -400,6 +629,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
         stage = 'ready';
         safe(renderAll);
         announce('Overview ready');
+        emitState();
       },
       onError: (ev) => {
         if (!live_()) return;
@@ -418,55 +648,40 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   }
 
   // ---------- control bar ----------
-  function setHint(id) {
-    clear(hintEl);
-    if (!id) {
-      if (suggested.size) {
-        hintEl.append(h('span', { class: 'sug-key', 'aria-hidden': 'true' }), document.createTextNode('Highlighted analyses are suggested for this piece.'));
-      } else {
-        hintEl.textContent = 'Run one analysis, or all five at once.';
-      }
-      return;
-    }
-    const m = MOD_BY_ID[id];
-    hintEl.textContent = `${m.blurb}${suggested.has(id) ? ' Suggested for this piece.' : ''}`;
-  }
-
   function renderControls() {
     const remaining = MOD_IDS.filter((id) => mods[id].status === 'idle' || mods[id].status === 'error').length;
     const running = MOD_IDS.some((id) => mods[id].status === 'streaming');
     const allDone = MOD_IDS.every((id) => mods[id].status === 'done');
-    clear(runAllBtn);
+    const label = allDone
+      ? 'All 5 complete'
+      : remaining === 0 && running
+        ? 'Running all 5…'
+        : remaining < MOD_IDS.length
+          ? `Run remaining ${remaining}`
+          : 'Run All 5';
+    if (runAllBtn.dataset.label !== label) {
+      runAllBtn.dataset.label = label;
+      clear(runAllBtn);
+      runAllBtn.append(icon(allDone ? 'check-circle' : 'lightning'), h('span', { text: label }));
+    }
     runAllBtn.disabled = remaining === 0;
-    if (allDone) runAllBtn.append(icon('check-circle'), document.createTextNode('All 5 complete'));
-    else if (remaining === 0 && running) runAllBtn.append(icon('lightning'), document.createTextNode('Running all 5…'));
-    else if (remaining < MOD_IDS.length) runAllBtn.append(icon('lightning'), document.createTextNode(`Run remaining ${remaining}`));
-    else runAllBtn.append(icon('lightning'), document.createTextNode('Run All 5'));
+    runAllBtn.classList.toggle('running', remaining === 0 && running);
+    runAllBtn.classList.toggle('fresh', remaining === MOD_IDS.length);
     const doneN = MOD_IDS.filter((id) => mods[id].status === 'done').length;
     railFill.style.setProperty('--p', String(doneN / MOD_IDS.length));
     countEl.textContent = `${doneN}/${MOD_IDS.length}`;
 
-    for (const m of MODULES) {
-      const btn = mpills[m.id];
-      const mod = mods[m.id];
-      const isSug = suggested.has(m.id);
-      btn.classList.toggle('suggested', isSug);
-      btn.setAttribute('aria-pressed', String(mod.open && mod.status !== 'idle'));
-      const tip = `${m.label}: ${m.blurb}${isSug ? ' Suggested for this piece.' : ''}`;
-      btn.setAttribute('title', tip);
-      btn.setAttribute('aria-label', `${m.label}${isSug ? ' (suggested)' : ''}${mod.status === 'streaming' ? ', running' : mod.status === 'done' ? ', done' : ''}`);
-      const st = btn.querySelector('.mpill-state');
-      clear(st);
-      if (mod.status === 'streaming') st.appendChild(h('span', { class: 'dot pulse' }));
-      else if (mod.status === 'done') st.appendChild(icon('check-circle', 'tick'));
-      else if (mod.status === 'error') st.appendChild(icon('warning', 'tick err'));
-    }
-    setHint(null);
+    const sug = MODULES.filter((m) => suggested.has(m.id)).map((m) => m.short);
+    sugEl.textContent = sug.length ? `Suggested: ${sug.join(', ')}` : 'Run one analysis, or all five at once.';
+    sugEl.title = sugEl.textContent;
+
+    for (const id of MOD_IDS) renderHead(id);
+    renderBusy();
   }
 
-  function onPillClick(id) {
+  function onRowClick(id) {
     const mod = mods[id];
-    if (mod.status === 'idle' || mod.status === 'error') runModule(id, { user: true });
+    if (mod.status === 'idle') runModule(id, { user: true });
     else setOpen(id, !mod.open, true);
   }
 
@@ -504,17 +719,12 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     }
   }
 
-  function toggleDrawer(id) {
-    setOpen(id, !mods[id].open, true);
-  }
-
   function runModule(id, { user = false, open = true } = {}) {
     const mod = mods[id];
     if (!MOD_BY_ID[id] || mod.status === 'streaming' || mod.status === 'done') return;
     if (stage !== 'ready' || !tri.result) return;
     // retry: drop highlights from the previous attempt
-    clearHighlights(document.body, id);
-    forgetRegistry(id);
+    page.clear(id);
     const wasOpen = mod.open;
     drawers[id].bodySig = null;
     Object.assign(mod, freshMod(), { open: open || user, run: mod.run + 1, status: 'streaming' });
@@ -559,7 +769,9 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
         flash(id);
         safe(renderControls);
         if (id === 'rhetoric') safe(highlightRhetoric);
+        resolveQuotes(id);
         announce(`${MOD_BY_ID[id].label} ready`);
+        emitState();
       },
       onError: (ev) => {
         if (!live_()) return;
@@ -570,6 +782,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
         mod.open = true;
         safe(() => renderDrawer(id));
         safe(renderControls);
+        emitState();
       },
     };
     try {
@@ -582,13 +795,27 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   function highlightRhetoric() {
     if (kind === 'video') return;
     const res = mods.rhetoric.result;
-    clearHighlights(document.body, 'rhetoric');
-    forgetRegistry('rhetoric');
-    const accent = MOD_BY_ID.rhetoric.accent;
+    const items = [];
     for (const t of Array.isArray(res && res.techniques) ? res.techniques : []) {
       const quote = t && t.anchor && typeof t.anchor.quote === 'string' ? t.anchor.quote.trim() : '';
-      if (quote) ensureMarks(document.body, quote, { module: 'rhetoric', color: accent, label: techniqueLabel(t.technique) });
+      if (quote) items.push({ quote, label: techniqueLabel(t.technique) });
     }
+    page.highlight('rhetoric', items);
+  }
+
+  // A page in another document (side panel) can't be searched synchronously while rendering:
+  // resolve a finished module's quotes first, then re-render so found ones become jump links.
+  function resolveQuotes(id) {
+    if (kind === 'video' || typeof page.prepare !== 'function') return;
+    const mod = mods[id];
+    const run = mod.run;
+    Promise.resolve(page.prepare(quotesIn(mod.result)))
+      .then((changed) => {
+        if (!changed || !alive || mod.run !== run || mod.status !== 'done') return;
+        drawers[id].bodySig = null;
+        safe(() => renderDrawer(id));
+      })
+      .catch(() => {});
   }
 
   function errorBox(err, onRetry) {
@@ -609,27 +836,45 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     return h('div', { class: 'skel', 'aria-label': 'Analyzing' }, h('div', { class: 'shimmer w1' }), h('div', { class: 'shimmer w2' }), h('div', { class: 'shimmer w3' }));
   }
 
-  const STATUS_TEXT = { idle: 'Ready', streaming: 'Analyzing', done: 'Done', error: 'Failed' };
+  const STATUS_TEXT = { idle: 'Run', streaming: 'Analyzing', done: 'Done', error: 'Failed' };
 
-  function renderDrawer(id) {
+  /** Row chrome only (state, suggestion, tier, labels). Cheap; never touches the body. */
+  function renderHead(id) {
     const d = drawers[id];
     const mod = mods[id];
     const def = MOD_BY_ID[id];
+    const isSug = suggested.has(id);
 
-    d.el.hidden = mod.status === 'idle';
+    for (const st of ['idle', 'streaming', 'done', 'error']) d.el.classList.toggle(st, mod.status === st);
+    d.el.classList.toggle('suggested', isSug);
     d.el.classList.toggle('open', mod.open);
-    d.toggle.setAttribute('aria-expanded', String(mod.open));
+    d.toggle.setAttribute('aria-expanded', String(mod.open && mod.status !== 'idle'));
     d.bodyWrap.setAttribute('aria-hidden', String(!mod.open));
+    const action = mod.status === 'idle' ? 'run' : mod.status === 'streaming' ? 'analyzing' : mod.status === 'done' ? 'done' : 'failed';
+    d.toggle.setAttribute('aria-label', `${def.label}${isSug ? ', suggested' : ''}, ${action}`);
+    d.toggle.title = `${def.label}: ${def.blurb}`;
 
-    // status chip: rebuilt only when the status changes (keeps the pulse animation running)
+    const subKey = `${isSug}|${def.blurb}`;
+    if (d.subKey !== subKey) {
+      d.subKey = subKey;
+      clear(d.subEl);
+      if (isSug) d.subEl.append(h('b', { text: 'Suggested' }), document.createTextNode(' · '));
+      d.subEl.append(document.createTextNode(def.blurb));
+    }
+
+    // status: rebuilt only when the status changes (keeps the pulse / spinner animations running)
     if (d.statusKey !== mod.status) {
       d.statusKey = mod.status;
       clear(d.statusEl);
-      d.statusEl.className = `${mod.status === 'streaming' ? 'badge' : 'tag'} status ${mod.status}`;
-      if (mod.status === 'streaming') d.statusEl.appendChild(h('span', { class: 'dot pulse' }));
-      else if (mod.status === 'done') d.statusEl.appendChild(icon('check-circle'));
-      else if (mod.status === 'error') d.statusEl.appendChild(icon('warning'));
-      d.statusEl.appendChild(document.createTextNode(STATUS_TEXT[mod.status]));
+      if (mod.status === 'idle') {
+        d.statusEl.className = 'status idle run-cue';
+        d.statusEl.append(h('span', { text: STATUS_TEXT.idle }), icon('arrow-right'));
+      } else {
+        d.statusEl.className = `${mod.status === 'streaming' ? '' : 'tag '}status ${mod.status}`;
+        if (mod.status === 'done') d.statusEl.appendChild(icon('check-circle'));
+        else if (mod.status === 'error') d.statusEl.appendChild(icon('warning'));
+        d.statusEl.appendChild(document.createTextNode(STATUS_TEXT[mod.status]));
+      }
     }
 
     // tier badge
@@ -639,11 +884,25 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
       clear(d.tierSlot);
       if (deep) {
         d.tierSlot.appendChild(
-          h('span', { class: 'tag tier', title: 'Escalated to the high-tier reasoning model for this piece' }, icon('lightning'), document.createTextNode('Deep')),
+          h('span', { class: 'tag tier', title: 'Deep: escalated to the high-tier reasoning model for this piece' }, icon('lightning'), h('span', { class: 'sr-only', text: 'Deep' })),
         );
       }
     }
+  }
 
+  function renderDrawer(id) {
+    const d = drawers[id];
+    const mod = mods[id];
+    const def = MOD_BY_ID[id];
+    renderHead(id);
+
+    if (mod.status === 'idle') {
+      if (d.bodySig !== 'idle') {
+        d.bodySig = 'idle';
+        clear(d.content);
+      }
+      return;
+    }
     if (!mod.open && mod.status === 'streaming') return; // render lazily when opened
 
     const data = mod.status === 'done' && isObj(mod.result) ? mod.result : parsePartialJson(mod.text);
@@ -661,6 +920,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
       accent: def.accent,
       kind,
       done: mod.status === 'done',
+      page,
     });
 
     clear(d.content);
@@ -673,7 +933,7 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     }
   }
 
-  // DESIGN.md feedback flash: a newly completed row pulses --o50 once.
+  // Feedback flash: a newly completed row pulses --o50 once.
   function flash(id) {
     const el = drawers[id] && drawers[id].el;
     if (!el) return;
@@ -724,12 +984,90 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
     for (const k of Array.from(timers.keys())) cancel(k);
   }
 
+  // ---------- state hand-off (floating card <-> native side panel) ----------
+  /** Plain-data snapshot of the analysis. Streaming modules are flagged so the receiver can resume them. */
+  function exportState() {
+    if (stage !== 'ready' || !isObj(tri.result)) return { v: 1, stage: 'idle', detection: det };
+    const out = { v: 1, stage: 'ready', detection: det, kind, triage: tri.result, mods: {} };
+    for (const id of MOD_IDS) {
+      const m = mods[id];
+      out.mods[id] = {
+        status: m.status,
+        open: !!m.open,
+        result: m.status === 'done' ? m.result : null,
+        meta: m.meta,
+        usage: m.usage,
+        latencyMs: m.latencyMs,
+        error: m.status === 'error' ? m.error : null,
+      };
+    }
+    return out;
+  }
+
+  /** Load a snapshot. resume=true re-runs modules that were still streaming when it was taken. */
+  function importState(snap, { resume = false } = {}) {
+    if (!isObj(snap) || snap.stage !== 'ready' || !isObj(snap.triage)) return;
+    abortAll();
+    tri = freshTriage();
+    tri.result = snap.triage;
+    triageSig = '';
+    stage = 'ready';
+    const toResume = [];
+    for (const id of MOD_IDS) {
+      const s = isObj(snap.mods) && isObj(snap.mods[id]) ? snap.mods[id] : null;
+      resetMod(mods[id]);
+      drawers[id].bodySig = null;
+      if (!s) continue;
+      const m = mods[id];
+      if (s.status === 'done' && isObj(s.result)) {
+        Object.assign(m, { status: 'done', open: !!s.open, result: s.result, meta: s.meta || null, usage: s.usage || null, latencyMs: Number.isFinite(s.latencyMs) ? s.latencyMs : null });
+      } else if (s.status === 'error') {
+        Object.assign(m, { status: 'error', open: !!s.open, error: s.error || { code: '', message: '' } });
+      } else if (s.status === 'streaming' && resume) {
+        toResume.push([id, !!s.open]);
+      }
+    }
+    renderAll();
+    for (const [id, open] of toResume) runModule(id, { user: false, open });
+    if (mods.rhetoric.status === 'done') safe(highlightRhetoric);
+    for (const id of MOD_IDS) if (mods[id].status === 'done') resolveQuotes(id);
+  }
+
+  function emitState() {
+    if (!embedded || typeof onState !== 'function') return;
+    try {
+      onState(exportState());
+    } catch {
+      /* the hand-off is best-effort */
+    }
+  }
+
+  /** Floating mode: come back from the native side panel with its latest state. */
+  function restore(snap, { show = 'pill' } = {}) {
+    if (!alive || embedded) return;
+    native = false;
+    cssDocked = false;
+    dismissed = false;
+    if (snap && snap.stage === 'ready') importState(snap, { resume: false });
+    view = show === 'panel' ? 'panel' : 'pill';
+    if (view === 'panel') {
+      docked = false;
+      flushPillShown();
+    }
+    renderAll();
+  }
+
   function unmount() {
     if (!alive) return;
     abortAll();
     alive = false;
-    clearHighlights(document.body);
-    forgetRegistry();
+    page.clear();
+    pagePush.remove();
+    try {
+      window.removeEventListener('resize', onResize);
+    } catch {
+      /* ignore */
+    }
     try {
       host.remove();
     } catch {
@@ -740,8 +1078,8 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
   function update(next) {
     if (!alive) return;
     abortAll();
-    clearHighlights(document.body);
-    forgetRegistry();
+    page.clear();
+    if (typeof page.reset === 'function') page.reset();
     if (next && typeof next === 'object') {
       det = next;
       kind = next.kind || kind;
@@ -754,14 +1092,33 @@ export function mountOverlay({ detection, client, sourceKind } = {}) {
       resetMod(mods[id]);
       drawers[id].bodySig = null;
     }
-    view = 'pill';
-    host.setAttribute('style', HOST_STYLE);
+    view = embedded ? 'panel' : 'pill';
+    dismissed = false;
+    if (!embedded && !native) host.setAttribute('style', HOST_STYLE);
     renderAll();
     notePillShown();
+    emitState();
   }
 
   renderAll();
   notePillShown();
+  if (initialState) importState(initialState, { resume: embedded });
+  // Restore the remembered view; only affects how the panel opens, so a late answer is harmless.
+  if (!embedded) prefs.getSidebar().then((v) => {
+    if (!alive || v === docked) return;
+    docked = v;
+    safe(renderView);
+  });
 
-  return { unmount, update };
+  return {
+    unmount,
+    update,
+    restore,
+    dismiss,
+    exportState,
+    /** Floating mode: Chrome's side panel took over (e.g. opened from the toolbar). */
+    hideForPanel: () => {
+      if (!embedded && alive) enterNative();
+    },
+  };
 }

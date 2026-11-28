@@ -1,7 +1,7 @@
 // Client handed to the UI. One chrome.runtime port per request.
 import { PORT_NAME } from './relay.js';
 
-export function createClient({ getSource }) {
+export function createClient({ getSource, getUrl = () => location.href }) {
   let sourcePromise = null;
   const source = () => {
     if (!sourcePromise) {
@@ -109,7 +109,7 @@ export function createClient({ getSource }) {
     telemetry(event, module) {
       try {
         const port = chrome.runtime.connect({ name: PORT_NAME });
-        const msg = { type: 'telemetry', event, url: location.href };
+        const msg = { type: 'telemetry', event, url: String(getUrl() || '') };
         if (module) msg.module = module;
         port.postMessage(msg);
       } catch {

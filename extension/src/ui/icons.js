@@ -1,5 +1,12 @@
-// Phosphor bold icons (closest to DESIGN.md's 2px-stroke glyphs), imported as strings (esbuild loader: text).
-// Modules are identified by colour swatches, not icons, so only UI-chrome glyphs are bundled.
+// Phosphor bold icons (closest weight to the 2px-stroke glyph style), imported as strings (esbuild loader: text).
+import target from '@phosphor-icons/core/assets/bold/target-bold.svg';
+import scales from '@phosphor-icons/core/assets/bold/scales-bold.svg';
+import eye from '@phosphor-icons/core/assets/bold/eye-bold.svg';
+import binoculars from '@phosphor-icons/core/assets/bold/binoculars-bold.svg';
+import megaphone from '@phosphor-icons/core/assets/bold/megaphone-bold.svg';
+import arrowRight from '@phosphor-icons/core/assets/bold/arrow-right-bold.svg';
+import sidebarSimple from '@phosphor-icons/core/assets/bold/sidebar-simple-bold.svg';
+import arrowsInSimple from '@phosphor-icons/core/assets/bold/arrows-in-simple-bold.svg';
 import lightning from '@phosphor-icons/core/assets/bold/lightning-bold.svg';
 import caretDown from '@phosphor-icons/core/assets/bold/caret-down-bold.svg';
 import x from '@phosphor-icons/core/assets/bold/x-bold.svg';
@@ -13,6 +20,14 @@ import quotes from '@phosphor-icons/core/assets/bold/quotes-bold.svg';
 import clock from '@phosphor-icons/core/assets/bold/clock-bold.svg';
 
 const ICONS = {
+  'sidebar-simple': sidebarSimple,
+  'arrows-in-simple': arrowsInSimple,
+  target,
+  scales,
+  eye,
+  binoculars,
+  megaphone,
+  'arrow-right': arrowRight,
   lightning,
   'caret-down': caretDown,
   x,

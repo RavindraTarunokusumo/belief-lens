@@ -4,6 +4,7 @@
 //   node scripts/e2e-extension.mjs                 # dormant-pill + homepage checks only (no API spend)
 //   node scripts/e2e-extension.mjs --live          # also runs Stage 1 triage on the news fixture (~$0.003)
 //   node scripts/e2e-extension.mjs --live --all    # also runs all 5 modules on the op-ed fixture (~$0.05)
+//   node scripts/e2e-extension.mjs --live --panel  # Chrome side panel: open, hand-off, bridge, hand-back (~$0.02)
 //   flags: --headed  --proxy=http://127.0.0.1:8787  --chromium=<path to chrome.exe>  --shots=<dir> (save PNGs of the overlay)
 import { chromium } from 'playwright-core';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -130,6 +131,91 @@ try {
     }
   }
   check('no page/console errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
+
+  if (args.get('live') && args.get('panel')) {
+    // Chrome's native side panel. Playwright can't see inside the side panel container, so the dock
+    // click proves Chrome accepted open() (the overlay hides), and the panel's own code is driven by
+    // loading sidepanel.html?tab=<id> in a normal tab: same document, same port to the content script.
+    const art = await context.newPage();
+    art.on('pageerror', (e) => consoleErrors.push(String(e)));
+    await art.goto(`${proxy}/dev/fixtures/oped-transit.html`);
+    await art.getByText(/min read/i).first().click();
+    const hostStyle = () => art.evaluate(() => document.querySelector('[data-belief-lens-host]').getAttribute('style'));
+    await art.locator('.icon-btn.dock').click(); // a real click: the user gesture open() requires
+    await art.waitForTimeout(2500);
+    const panels = await sw.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).map((c) => c.documentUrl));
+    const nativeOk = (await hostStyle()).includes('display: none') && panels.some((u) => u.includes('sidepanel.html'));
+    check('side panel: dock click opens Chrome side panel (overlay hides)', nativeOk, panels.join(', ') || 'no side panel document (headless Chromium has none: run with --headed)');
+    // the panel URL names its tab; otherwise take the active tab (another tab shows the same fixture)
+    const tabId = Number((panels.find((u) => u.includes('tab=')) || '').split('tab=')[1]) ||
+      (await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u, active: true }))[0]?.id, `${proxy}/dev/fixtures/oped-transit.html`));
+    if (nativeOk) {
+      // release the real side panel so the test page below drives the bridge
+      const how = await sw.evaluate(async (id) => {
+        try { await chrome.sidePanel.close({ tabId: id }); return 'close()'; } catch (e) {
+          await chrome.sidePanel.setOptions({ tabId: id, enabled: false }); return `setOptions (close: ${e.message})`;
+        }
+      }, tabId);
+      await art.waitForTimeout(1200);
+      const left = await sw.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).length);
+      check('side panel: closing it brings back the pill', !(await hostStyle()).includes('display: none'), `${how}; panels left: ${left}`);
+    } else {
+      const fallback = (await hostStyle()).includes('top: 0');
+      check('side panel unavailable: dock falls back to the in-page sidebar', fallback);
+      await art.locator('.icon-btn.dock').click();
+      await art.locator('.icon-btn.min').click();
+    }
+    // forget the remembered sidebar preference so the pill opens the floating card again
+    await sw.evaluate(() => chrome.storage.sync.set({ beliefLensSidebar: false }));
+    await art.reload();
+    await art.getByText(/min read/i).first().waitFor({ timeout: 8000 });
+
+    // analyse in the floating card first, then hand the finished state to the panel
+    await art.locator('.pill').click();
+    await art.getByRole('button', { name: /analyze page/i }).click();
+    await art.getByRole('button', { name: /run all/i }).waitFor({ timeout: 30000 });
+    await art.getByRole('button', { name: /^De-Hyped Core Claim/ }).click();
+    await art.waitForFunction(() => document.querySelector('[data-belief-lens-host]').shadowRoot.querySelector('.drawer.done'), null, { timeout: 60000 });
+
+    const panelPage = await context.newPage();
+    panelPage.on('pageerror', (e) => consoleErrors.push(String(e)));
+    await panelPage.goto(`chrome-extension://${extId}/sidepanel.html?tab=${tabId}`);
+    const handedOver = await panelPage.locator('.drawer.done').first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+    check('side panel: receives the analysis (TL;DR + finished module) without re-running', handedOver && (await hostStyle()).includes('display: none'),
+      handedOver ? await panelPage.locator('.tldr').textContent() : 'no hand-off');
+    // layout: the UI fills the side panel's viewport exactly (no offset, nothing for the page to scroll)
+    await panelPage.setViewportSize({ width: 420, height: 820 });
+    const lay = await panelPage.evaluate(() => {
+      const host = document.querySelector('[data-belief-lens-host]');
+      const r = host.shadowRoot.querySelector('.panel').getBoundingClientRect();
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width), vh: innerHeight, vw: innerWidth,
+        scroll: document.scrollingElement.scrollHeight - innerHeight, scrollY: scrollY };
+    });
+    check('side panel: UI fills the panel viewport (top 0, full height, no page scroll)',
+      lay.top === 0 && lay.bottom === lay.vh && lay.width === lay.vw && lay.scroll <= 0 && lay.scrollY === 0, JSON.stringify(lay));
+    // run a module from the panel: network via the service worker, source + quote lookup via the tab
+    await panelPage.getByRole('button', { name: /^Rhetorical Pinpointing/ }).click();
+    const marks = await art.waitForFunction(() => document.querySelectorAll('mark[data-belief-lens="rhetoric"]').length, null, { timeout: 60000 })
+      .then((h) => h.jsonValue(), () => 0);
+    check('side panel: module run from the panel highlights in the page', marks > 0, `${marks} marks`);
+    const jump = panelPage.locator('.drawer.done .cite:not(.cite-time)').first();
+    const jumpOk = await jump.waitFor({ timeout: 8000 }).then(() => true, () => false);
+    if (jumpOk) await jump.click();
+    await art.waitForTimeout(600);
+    await shot(panelPage, 'side-panel');
+    check('side panel: citation jump marks the passage in the page', jumpOk && (await art.evaluate(() => document.querySelectorAll('mark[data-belief-lens]').length)) > marks - 1);
+    // hand back to the floating card
+    await panelPage.locator('.icon-btn.dock').click();
+    await art.waitForTimeout(400);
+    if (!panelPage.isClosed()) await panelPage.close();
+    await art.waitForTimeout(800);
+    const back = await art.evaluate(() => {
+      const sr = document.querySelector('[data-belief-lens-host]').shadowRoot;
+      return { panel: !sr.querySelector('.panel').hidden, done: sr.querySelectorAll('.drawer.done').length };
+    });
+    check('side panel: "Back to floating" restores the card with both results', back.panel && back.done === 2, JSON.stringify(back));
+    await art.close();
+  }
 
   if (args.get('youtube')) {
     // Live YouTube: caption detection, transcript extraction (DOM fallback), triage + rhetoric timestamps.

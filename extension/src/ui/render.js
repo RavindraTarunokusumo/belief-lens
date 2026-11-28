@@ -4,7 +4,8 @@
 // Nothing here may throw out to the caller: renderModule() wraps everything.
 
 import { icon } from './icons.js';
-import { buildIndex, locateInIndex, ensureMarks, scrollToMarks, formatTime, seekVideo } from './anchors.js';
+import { formatTime } from './anchors.js';
+import { localPage } from './page.js';
 
 // ---------- tiny DOM helper ----------
 
@@ -103,7 +104,7 @@ const objs = (v) => list(v).filter((x) => x && typeof x === 'object' && !Array.i
 
 // ---------- shared pieces ----------
 
-/** DESIGN.md micro tag. cls: '' (warm: --o50 / --o900) or 'grey' (--sunk / --mute). */
+/** Micro tag. cls: '' (warm: --o50 / --o900) or 'grey' (--sunk / --mute). */
 function chip(text, cls = '') {
   if (!text) return null;
   return h('span', { class: `tag ${cls}`.trim(), text });
@@ -141,7 +142,7 @@ function citation(anchor, ctx, { compact = false } = {}) {
           style: `--accent:${ctx.accent}`,
           title: `Jump to ${formatTime(t)} in the video`,
           'aria-label': `Jump to ${formatTime(t)} in the video`,
-          onclick: () => seekVideo(t),
+          onclick: () => ctx.page.seek(t),
         },
         icon('clock'),
         h('span', { class: 'cite-t', text: formatTime(t) }),
@@ -163,14 +164,7 @@ function citation(anchor, ctx, { compact = false } = {}) {
           type: 'button',
           style: `--accent:${ctx.accent}`,
           title: 'Show this passage in the page',
-          onclick: () => {
-            const res = ensureMarks(document.body, quote, {
-              module: ctx.moduleId,
-              color: ctx.accent,
-              label: ctx.moduleLabel,
-            });
-            if (res) scrollToMarks(res.marks);
-          },
+          onclick: () => ctx.page.mark(quote, { module: ctx.moduleId, label: ctx.moduleLabel }),
         },
         icon('quotes'),
         h('span', { class: 'cite-q', text: compact ? 'Show in page' : truncate(quote, 90) }),
@@ -371,26 +365,20 @@ const RENDERERS = {
 
 /**
  * Render a module result (partial or final).
- * ctx: { moduleId, moduleLabel, accent, kind, done }
+ * ctx: { moduleLabel, accent, kind, done, page? } (page defaults to the local DOM)
  * Returns an Element, or null when there is nothing renderable yet.
  */
 export function renderModule(moduleId, data, ctx) {
   try {
     const fn = RENDERERS[moduleId];
     if (!fn || !data || typeof data !== 'object') return null;
-    let index = null;
+    const page = (ctx && ctx.page) || localPage();
     const full = {
       ...ctx,
       moduleId,
-      // locate() reuses one DOM index per render pass
-      locate: (quote) => {
-        try {
-          if (!index) index = buildIndex(document.body);
-          return !!locateInIndex(index, quote);
-        } catch {
-          return false;
-        }
-      },
+      page,
+      // one lookup function per render pass (local: one DOM index; remote: pre-resolved quotes)
+      locate: page.locator(),
     };
     const el = fn(data, full);
     return el || (ctx.done ? emptyNote('Nothing notable surfaced for this piece.') : null);

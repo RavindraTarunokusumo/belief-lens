@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "On-demand media & framing analysis browser extension (Manifest V3) with an OpenRouter proxy.",
+  "description": "On-demand framing analysis for news articles and YouTube videos: a Chrome MV3 extension with a local OpenRouter proxy.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RavindraTarunokusumo/belief-lens.git"
+  },
+  "homepage": "https://github.com/RavindraTarunokusumo/belief-lens#readme",
+  "bugs": {
+    "url": "https://github.com/RavindraTarunokusumo/belief-lens/issues"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node server/index.js",
@@ -18,9 +26,9 @@
     "@phosphor-icons/core": "^2.1.1"
   },
   "devDependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@fontsource/instrument-serif": "^5.3.0",
+    "@fontsource-variable/newsreader": "^5.3.0",
     "esbuild": "^0.28.2",
     "linkedom": "^0.18.15",
     "playwright-core": "^1.65.1"

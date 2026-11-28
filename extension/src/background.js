@@ -16,6 +16,29 @@ async function getProxyUrl() {
   }
 }
 
+// Chrome's native side panel (Chrome 116+): opened per tab from the overlay's dock button. The click in
+// the page is the user gesture; setOptions is not awaited so open() runs within that gesture.
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || !msg || msg.type !== 'openSidePanel') return undefined;
+  const tabId = sender.tab && sender.tab.id;
+  const sp = chrome.sidePanel;
+  if (tabId == null || !sp || typeof sp.open !== 'function') {
+    sendResponse({ ok: false, error: 'side panel unavailable' });
+    return undefined;
+  }
+  try {
+    sp.setOptions({ tabId, path: `sidepanel.html?tab=${tabId}`, enabled: true }).catch(() => {});
+    sp.open({ tabId }).then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: String(err?.message || err).slice(0, 200) }),
+    );
+  } catch (err) {
+    sendResponse({ ok: false, error: String(err?.message || err).slice(0, 200) });
+    return undefined;
+  }
+  return true; // async sendResponse
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== PORT_NAME) return;
   const ac = new AbortController();

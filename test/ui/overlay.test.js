@@ -117,11 +117,18 @@ test('full flow: analyze -> streamed TL;DR -> run all -> partial render -> done;
   assert.ok(!/rhetoric_density|\b7\b/.test(q('.card').textContent), 'hidden scores are never shown');
   assert.equal(q('.controls').hidden, false);
 
-  const pills = shadow().querySelectorAll('.mpill');
-  assert.equal(pills.length, 5);
-  const suggested = [...pills].filter((p) => p.classList.contains('suggested'));
+  // no toggle pills: each module is a fixed row (icon + label + description + Run cue)
+  assert.equal(shadow().querySelectorAll('.mpill').length, 0);
+  const rows = shadow().querySelectorAll('.drawer');
+  assert.equal(rows.length, 5);
+  assert.ok([...rows].every((r) => !r.hidden && r.classList.contains('idle')), 'all rows visible and idle after triage');
+  assert.ok([...rows].every((r) => r.querySelector('.mod-ico .icon svg')), 'every row shows its module icon');
+  assert.ok([...rows].every((r) => r.querySelector('.run-cue')), 'idle rows offer Run');
+  const suggested = [...rows].filter((r) => r.classList.contains('suggested'));
   assert.equal(suggested.length, 1);
-  assert.match(suggested[0].getAttribute('title'), /Suggested/);
+  assert.match(suggested[0].querySelector('.drawer-sub').textContent, /^Suggested · /);
+  assert.match(suggested[0].querySelector('.drawer-toggle').getAttribute('aria-label'), /suggested, run$/);
+  assert.match(q('.ctl-note').textContent, /^Suggested: /);
 
   // run all => five parallel runModule calls, each given the triage result
   q('.controls .btn.primary').click();
@@ -191,8 +198,8 @@ test('drawer toggling, module_open telemetry, Escape minimizes, update() resets'
   q('.pill').click();
   q('.intro .btn.primary').click();
   handlers.triage.onDone({ result: { content_type: 'Video Commentary', tldr: 'x', recommended_modules: [] }, usage: {}, latencyMs: 1 });
-  const pill = shadow().querySelectorAll('.mpill')[1];
-  pill.click(); // run + open fact_spin
+  const pill = shadow().querySelectorAll('.drawer-toggle')[1];
+  pill.click(); // idle row: run + open fact_spin
   assert.equal(calls.modules.length, 1);
   assert.ok(calls.telemetry.includes('module_open:fact_spin'));
   const drawer = shadow().querySelectorAll('.drawer')[1];
@@ -222,7 +229,8 @@ test('drawer toggling, module_open telemetry, Escape minimizes, update() resets'
   h.update({ kind: 'video', label: 'Transcript ready (2)' });
   assert.match(q('.pill').textContent, /\(2\)/);
   assert.equal(q('.intro').hidden, false);
-  assert.equal(shadow().querySelectorAll('.drawer')[1].hidden, true, 'drawers reset');
+  assert.ok(shadow().querySelectorAll('.drawer')[1].classList.contains('idle'), 'rows reset to idle');
+  assert.equal(q('.drawers').hidden, true, 'rows hidden until the next triage');
   const before = calls.telemetry.filter((e) => e === 'pill_shown').length;
   q('.pill').click();
   assert.equal(calls.telemetry.filter((e) => e === 'pill_shown').length, before + 1, 'pill_shown flushes once for the new page on open');
@@ -237,7 +245,7 @@ test('rhetoric highlights quotes in the page when done, and unmount clears them'
   q('.intro .btn.primary').click();
   handlers.triage.onDone({ result: { content_type: 'Opinion/Editorial', tldr: 'x', recommended_modules: ['rhetoric'] }, usage: {}, latencyMs: 1 });
   const original = document.body.textContent;
-  [...shadow().querySelectorAll('.mpill')][4].click();
+  [...shadow().querySelectorAll('.drawer-toggle')][4].click();
   handlers.modules.rhetoric.onDone({
     result: {
       overall_tone: 'Indignant',
@@ -260,4 +268,145 @@ test('rhetoric highlights quotes in the page when done, and unmount clears them'
   h.unmount();
   assert.equal(document.querySelectorAll('mark[data-belief-lens]').length, 0);
   assert.equal(document.body.textContent, original);
+});
+
+test('expand to sidebar: docks full-height on the right, minimize returns the corner pill, toggle back', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { client } = makeClient();
+  const h = mod.mountOverlay({ detection: { kind: 'article', label: 'Article · 4 min read' }, client });
+  q('.pill').click();
+  const dock = q('.icon-btn.dock');
+  assert.ok(dock, 'header offers the sidebar toggle');
+  assert.equal(dock.getAttribute('aria-label'), 'Expand to sidebar');
+  assert.equal(dock.getAttribute('aria-pressed'), 'false');
+  assert.match(host().getAttribute('style'), /bottom: 16px/);
+
+  dock.click();
+  assert.ok(q('.root').classList.contains('sidebar'));
+  assert.match(host().getAttribute('style'), /top: 0 !important; right: 0 !important; bottom: 0 !important/);
+  assert.equal(dock.getAttribute('aria-pressed'), 'true');
+  assert.equal(dock.getAttribute('aria-label'), 'Back to floating panel');
+  const html = document.documentElement;
+  assert.equal(html.getAttribute('data-belief-lens-push'), 'on', 'sidebar pushes the page aside');
+  assert.match(document.querySelector('style[data-belief-lens-style]').textContent, /margin-right: 440px !important/);
+
+  q('.icon-btn.min').click(); // the dormant pill always sits in the corner
+  assert.equal(q('.panel').hidden, true);
+  assert.ok(!q('.root').classList.contains('sidebar'));
+  assert.match(host().getAttribute('style'), /bottom: 16px/);
+  assert.equal(html.getAttribute('data-belief-lens-push'), 'off', 'page slides back when minimized');
+
+  q('.pill').click(); // reopens in the chosen view
+  assert.ok(q('.root').classList.contains('sidebar'));
+
+  assert.equal(html.getAttribute('data-belief-lens-push'), 'on');
+
+  // too narrow to share: the sidebar overlays instead of squeezing the page
+  const prevW = globalThis.innerWidth;
+  globalThis.innerWidth = 800;
+  q('.icon-btn.min').click();
+  q('.pill').click();
+  assert.ok(q('.root').classList.contains('sidebar'));
+  assert.ok(!q('.root').classList.contains('pushing'));
+  assert.notEqual(html.getAttribute('data-belief-lens-push'), 'on');
+  globalThis.innerWidth = prevW;
+
+  dock.click();
+  assert.ok(!q('.root').classList.contains('sidebar'));
+  assert.match(host().getAttribute('style'), /right: 16px/);
+  dock.click();
+  assert.equal(html.getAttribute('data-belief-lens-push'), 'on');
+  q('.icon-btn.close').click(); // closing restores the page exactly
+  assert.equal(html.hasAttribute('data-belief-lens-push'), false);
+  assert.equal(document.querySelector('style[data-belief-lens-style]'), null);
+  h.unmount();
+});
+
+const SNAP = {
+  v: 1,
+  stage: 'ready',
+  triage: { content_type: 'Analysis', tldr: 'Handed over.', recommended_modules: ['rhetoric'] },
+  mods: {
+    core_claim: { status: 'done', open: true, result: { original_hook: 'Hook', neutral_claim: 'Claim.', removed_framing: [], anchor: { quote: 'nowhere', t: -1 } }, meta: { tier: 'low' }, usage: { costUsd: 0.001 }, latencyMs: 900 },
+    fact_spin: { status: 'streaming', open: false },
+    assumptions: { status: 'idle', open: false },
+    omissions: { status: 'error', open: true, error: { code: 'upstream_error', message: 'x' } },
+    rhetoric: { status: 'idle', open: false },
+  },
+};
+
+test('embedded (native side panel) mode: imports the hand-off, resumes in-flight modules, reports leave actions', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { client, calls, handlers } = makeClient();
+  const seen = { undock: null, minimize: null, close: 0, states: 0 };
+  const h = mod.mountOverlay({
+    detection: { kind: 'article', label: 'Article · 4 min read' },
+    client,
+    mode: 'embedded',
+    initialState: SNAP,
+    onUndock: (s) => (seen.undock = s),
+    onMinimize: (s) => (seen.minimize = s),
+    onClose: () => seen.close++,
+    onState: () => seen.states++,
+  });
+  assert.equal(q('.panel').hidden, false, 'panel always visible');
+  assert.equal(q('.pill').hidden, true, 'no corner pill inside the side panel');
+  assert.ok(q('.root').classList.contains('embedded'));
+  assert.equal(q('.tldr').textContent, 'Handed over.');
+  const rows = shadow().querySelectorAll('.drawer');
+  assert.ok(rows[0].classList.contains('done'), 'finished module carried over, not re-run');
+  assert.ok(rows[3].classList.contains('error'));
+  assert.deepEqual(calls.modules.map((c) => c.id), ['fact_spin'], 'only the in-flight module resumes');
+  assert.equal(calls.triage, 0, 'triage is not re-run');
+  assert.ok(!calls.telemetry.includes('pill_shown'));
+  assert.equal(q('.icon-btn.dock').getAttribute('aria-label'), 'Back to floating panel');
+
+  handlers.modules.fact_spin.onDone({ result: { facts: [], spin: [] }, usage: {}, latencyMs: 5 });
+  assert.ok(seen.states >= 1, 'settled changes are reported for the hand-back');
+
+  q('.icon-btn.min').click();
+  assert.equal(seen.minimize.stage, 'ready');
+  assert.equal(seen.minimize.mods.fact_spin.status, 'done');
+  q('.icon-btn.dock').click();
+  assert.equal(seen.undock.mods.core_claim.status, 'done');
+  q('.icon-btn.close').click();
+  assert.equal(seen.close, 1);
+  h.unmount();
+});
+
+test('floating dock: native side panel hides the overlay; refusal falls back to the in-page sidebar; restore() brings results back', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // native panel accepted
+  {
+    const { client, calls, handlers } = makeClient();
+    let snapAtDock = null;
+    const h = mod.mountOverlay({ detection: { kind: 'article', label: 'Article · 4 min read' }, client, onDock: async (s) => ((snapAtDock = s), true) });
+    q('.pill').click();
+    q('.intro .btn.primary').click();
+    handlers.triage.onDone({ result: { content_type: 'Analysis', tldr: 'T', recommended_modules: [] }, usage: {}, latencyMs: 1 });
+    q('.controls .btn.primary').click(); // run all
+    q('.icon-btn.dock').click();
+    await tick(20);
+    assert.equal(snapAtDock.mods.core_claim.status, 'streaming', 'the hand-off flags in-flight work');
+    assert.match(host().getAttribute('style'), /display: none/, 'overlay hides while the side panel shows the analysis');
+    assert.ok(calls.aborted.includes('core_claim'), 'in-flight requests stop here (the panel resumes them)');
+    h.restore({ ...SNAP }, { show: 'panel' });
+    assert.doesNotMatch(host().getAttribute('style'), /display: none/);
+    assert.equal(q('.panel').hidden, false);
+    assert.ok(shadow().querySelectorAll('.drawer')[0].classList.contains('done'));
+    assert.ok(shadow().querySelectorAll('.drawer')[1].classList.contains('idle'), 'interrupted modules come back idle, not re-run');
+    h.unmount();
+  }
+  // native panel refused -> in-page sidebar
+  {
+    const { client } = makeClient();
+    const h = mod.mountOverlay({ detection: { kind: 'article', label: 'Article · 4 min read' }, client, onDock: async () => false });
+    q('.pill').click();
+    q('.icon-btn.dock').click();
+    await tick(20);
+    assert.ok(q('.root').classList.contains('sidebar'));
+    assert.match(host().getAttribute('style'), /top: 0 !important/);
+    q('.icon-btn.dock').click(); // back to floating
+    h.unmount();
+  }
 });

@@ -128,7 +128,7 @@ export function locateQuote(root, quote) {
   }
 }
 
-// DESIGN.md: in-page highlights always use the Signal Orange scale (--o100 fill, --o500 rule),
+// In-page highlights always use the Signal Orange scale (--o100 fill, --o500 rule),
 // whatever module made them, so marks read as one system on any host page.
 const MARK_BASE = [
   'background:#FFE3CA',

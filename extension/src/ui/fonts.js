@@ -1,19 +1,18 @@
-// DESIGN.md three-voice type stack (Geist / Instrument Serif / JetBrains Mono), bundled as bytes.
+// UI type stack, bundled as bytes: Inter (UI + prose; tall x-height, legible at 12-13px), Newsreader
+// (text serif for the TL;DR and claims), JetBrains Mono (numbers, timestamps).
 // @font-face inside a shadow root is ignored by Chrome, so faces are registered on the document's
 // FontFaceSet under private family names ("BL …") that can never clash with a host page's fonts.
 // Bundling the bytes means no web_accessible_resources, no page-CSP font-src exposure, no requests.
-import geist from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2';
-import serif from '@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2';
-import serifItalic from '@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2';
+import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2';
+import serif from '@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2';
 import mono from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2';
 
 const LATIN =
   'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD';
 
 const FACES = [
-  ['BL Geist', geist, { weight: '100 900', style: 'normal' }],
-  ['BL Instrument Serif', serif, { weight: '400', style: 'normal' }],
-  ['BL Instrument Serif', serifItalic, { weight: '400', style: 'italic' }],
+  ['BL Inter', inter, { weight: '100 900', style: 'normal' }],
+  ['BL Newsreader', serif, { weight: '200 800', style: 'normal' }],
   ['BL JBMono', mono, { weight: '100 800', style: 'normal' }],
 ];
 

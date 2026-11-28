@@ -3,7 +3,7 @@
   "name": "Belief Lens",
   "description": "On-demand analysis of how articles and videos are framed: core claims, assumptions, omissions and rhetoric.",
   "version": "0.1.0",
-  "permissions": ["storage"],
+  "permissions": ["storage", "sidePanel"],
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://localhost/*",

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Belief Lens</title>
+  <style>
+    html, body { margin: 0; background: #FFFFFF; overflow: hidden; }
+    [hidden] { display: none !important; }
+    #notice {
+      display: flex; flex-direction: column; gap: 10px; padding: 22px 18px;
+      font: 400 14px/1.55 "BL Inter", "Inter", "Segoe UI", system-ui, sans-serif; color: #6F6C67;
+    }
+    #notice b { font: 600 19px/1.2 "BL Newsreader", "Newsreader", Georgia, serif; color: #111111; }
+    #notice::before { content: ""; width: 7px; height: 7px; border-radius: 9999px; background: #F2711C; }
+  </style>
+</head>
+<body>
+  <div id="notice" hidden><b>Belief Lens</b><span id="notice-text"></span></div>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

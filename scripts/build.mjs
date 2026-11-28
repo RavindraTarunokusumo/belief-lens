@@ -26,6 +26,7 @@ const targets = [
   { in: p('extension/src/content.js'), out: p('dist/extension/content.js'), format: 'iife' },
   { in: p('extension/src/yt-main.js'), out: p('dist/extension/yt-main.js'), format: 'iife' },
   { in: p('extension/src/options.js'), out: p('dist/extension/options.js'), format: 'iife' },
+  { in: p('extension/src/sidepanel.js'), out: p('dist/extension/sidepanel.js'), format: 'iife' },
   { in: p('dev/chrome-shim.js'), out: p('dist/dev/chrome-shim.js'), format: 'iife' },
 ];
 if (existsSync(p('dev/ui-preview/preview.js'))) {
@@ -40,12 +41,13 @@ function copyStatic() {
   mkdirSync(p('dist/extension'), { recursive: true });
   cpSync(p('extension/manifest.json'), p('dist/extension/manifest.json'));
   cpSync(p('extension/options.html'), p('dist/extension/options.html'));
+  cpSync(p('extension/sidepanel.html'), p('dist/extension/sidepanel.html'));
   cpSync(p('extension/icons'), p('dist/extension/icons'), { recursive: true });
   // Fonts are bundled into content.js (ui/fonts.js); ship their SIL OFL licenses alongside.
   mkdirSync(p('dist/extension/licenses'), { recursive: true });
   for (const [pkg, name] of [
-    ['@fontsource-variable/geist', 'Geist'],
-    ['@fontsource/instrument-serif', 'InstrumentSerif'],
+    ['@fontsource-variable/inter', 'Inter'],
+    ['@fontsource-variable/newsreader', 'Newsreader'],
     ['@fontsource-variable/jetbrains-mono', 'JetBrainsMono'],
   ]) {
     const lic = p('node_modules', pkg, 'LICENSE');

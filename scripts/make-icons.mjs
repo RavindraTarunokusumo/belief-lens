@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const outDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'extension', 'icons');
-const COLOR = [0xf2, 0x71, 0x1c]; // DESIGN.md Signal Orange (--o500)
+const COLOR = [0xf2, 0x71, 0x1c]; // Signal Orange (--o500 in ui/styles.css)
 
 const crcTable = new Uint32Array(256).map((_, n) => {
   let c = n;

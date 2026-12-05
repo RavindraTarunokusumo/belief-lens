@@ -55,6 +55,41 @@ test('resolveProxyUrl normalizes and falls back to default', () => {
   assert.equal(resolveProxyUrl(undefined), DEFAULT_PROXY_URL);
 });
 
+test('validateMessage checks sources requests and never forwards the page text', () => {
+  assert.equal(validateMessage({ type: 'sources', claim: '', source }).ok, false);
+  assert.equal(validateMessage({ type: 'sources', claim: 'x'.repeat(601), source }).ok, false);
+  assert.equal(validateMessage({ type: 'sources', claim: 'c', context: 5, source }).ok, false);
+  assert.equal(validateMessage({ type: 'sources', claim: 'c', source: null }).ok, false);
+  const v = validateMessage({ type: 'sources', claim: 'A claim', context: 'q', source });
+  assert.equal(v.path, '/api/sources');
+  assert.deepEqual(v.body, { claim: 'A claim', context: 'q', source: { url: source.url, title: 'T', siteName: '' } });
+});
+
+test('handlePortMessage relays sources as one done, or one error carrying the proxy code', async () => {
+  let reply = { status: 200, body: { sources: [{ url: 'https://a.example/' }], usage: {}, cached: false } };
+  const server = http.createServer(async (req, res) => {
+    for await (const _ of req);
+    res.writeHead(reply.status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(reply.body));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const posted = [];
+    await handlePortMessage({ type: 'sources', claim: 'c', source }, (m) => posted.push(m), new AbortController().signal, url);
+    assert.deepEqual(posted, [{ event: 'done', data: reply.body }]);
+    reply = { status: 429, body: { error: { code: 'budget_exceeded', message: 'cap' } } };
+    const failed = [];
+    await handlePortMessage({ type: 'sources', claim: 'c', source }, (m) => failed.push(m), new AbortController().signal, url);
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0].event, 'error');
+    assert.equal(failed[0].data.code, 'budget_exceeded');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+  }
+});
+
 test('handlePortMessage posts a single bad_request error for invalid messages', async () => {
   const posted = [];
   await handlePortMessage({ type: 'nope' }, (m) => posted.push(m), new AbortController().signal, DEFAULT_PROXY_URL);

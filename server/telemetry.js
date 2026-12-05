@@ -96,6 +96,7 @@ export class Telemetry {
     return {
       triage: summarize(calls.filter((c) => c.kind === 'triage')),
       modules,
+      sources: summarize(calls.filter((c) => c.kind === 'sources')),
       events: eventCounts,
       totalCostUsd: round(calls.reduce((a, c) => a + (c.costUsd || 0), 0)),
       costPerPage,

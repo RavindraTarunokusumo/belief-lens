@@ -87,6 +87,24 @@ const client = {
   telemetry(event, module) {
     console.debug('[telemetry]', event, module || '');
   },
+  // "Find sources": canned results after a short delay (?fail=sources shows the error state once).
+  findSources({ claim }, handlers) {
+    if (failModule === 'sources' && !failedOnce.has('sources')) {
+      failedOnce.add('sources');
+      return failAfter(handlers, failCode, 900);
+    }
+    const id = setTimeout(() => {
+      const sources = /harbor|port/i.test(claim)
+        ? [
+            { url: 'https://portalder.example.gov/board/minutes-2026-03', title: 'Harbor Board — meeting minutes, March 2026', domain: 'portalder.example.gov', kind: 'official', published: '2026-03-12', snippet: '' },
+            { url: 'https://data.example.org/ports/alder-tonnage', title: 'Port Alder annual tonnage, 2010–2025', domain: 'data.example.org', kind: 'dataset', published: '2026-01', snippet: '' },
+            { url: 'https://coastwire.example.com/2026/03/alder-lease', title: 'Port Alder board approves 40-year terminal lease', domain: 'coastwire.example.com', kind: 'news', published: '2026-03-13', snippet: '' },
+          ]
+        : [];
+      handlers.onDone({ sources, usage: { promptTokens: 640, completionTokens: 90, cachedTokens: 0, costUsd: 0.0151 }, latencyMs: 1400, cached: false });
+    }, 1400);
+    return () => clearTimeout(id);
+  },
   async health() {
     return { ok: true, phase: 2 };
   },

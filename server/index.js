@@ -11,6 +11,7 @@ import { Ledger } from './ledger.js';
 import { buildRequestBody, parseModelJson, streamCompletion } from './openrouter.js';
 import { buildMessages } from './prompts.js';
 import { resolveRoute } from './routing.js';
+import { SourcesCache, buildSourcesMessages, normalizeAnnotations, normalizeSourcesRequest, selectSources, sourcesCacheKey } from './sources.js';
 import { sseHeaders, writeEvent } from './sse.js';
 import { serveStatic } from './static.js';
 import { TELEMETRY_EVENTS, Telemetry } from './telemetry.js';
@@ -31,6 +32,7 @@ export function createServer(options = {}) {
   const ledger = new Ledger({ dir: dataDir, capUsd: config.budget.capUsd, logger: log });
   const telemetry = new Telemetry({ dir: dataDir, logger: log });
   const triageCache = new TriageCache();
+  const sourcesCache = new SourcesCache(config.sources?.cacheSize);
   const staticRoots = {
     '/dev': options.devDir ?? path.join(REPO_ROOT, 'dev'),
     '/dist': options.distDir ?? path.join(REPO_ROOT, 'dist'),
@@ -121,11 +123,12 @@ export function createServer(options = {}) {
         tiers: Object.fromEntries(Object.entries(config.tiers).map(([k, v]) => [k, v.model])),
         budget: ledger.snapshot(),
         hasKey: Boolean(apiKey),
+        sources: Boolean(config.sources?.enabled),
       });
     }
     if (pathname === '/api/stats' && method === 'GET') return sendJson(res, 200, telemetry.stats());
 
-    const isPost = pathname === '/api/triage' || pathname === '/api/module' || pathname === '/api/telemetry';
+    const isPost = ['/api/triage', '/api/module', '/api/telemetry', '/api/sources'].includes(pathname);
     if (!isPost) return sendJsonError(res, 404, 'bad_request', 'Not found.');
     if (method !== 'POST') return sendJsonError(res, 405, 'bad_request', 'Method not allowed.');
     if (!isJsonContentType(req.headers['content-type'])) {
@@ -135,6 +138,7 @@ export function createServer(options = {}) {
     const body = await readJsonBody(req);
 
     if (pathname === '/api/telemetry') return handleTelemetry(res, body);
+    if (pathname === '/api/sources') return findSources(res, body);
     if (pathname === '/api/triage') return runAnalysis(req, res, 'triage', body);
     return runAnalysis(req, res, body.module, body);
   }
@@ -253,7 +257,76 @@ export function createServer(options = {}) {
     res.end();
   }
 
-  server.beliefLens = { ledger, telemetry, triageCache, hasKey: Boolean(apiKey) };
+  /**
+   * POST /api/sources: one low-tier call with one web search for a single claim. JSON in, JSON out.
+   * Only URLs from the search tool's annotations are returned (see server/sources.js).
+   */
+  async function findSources(res, body) {
+    const cfg = config.sources ?? {};
+    let reqData;
+    try {
+      reqData = normalizeSourcesRequest(body);
+    } catch (err) {
+      return sendJsonError(res, 400, 'bad_request', err.message);
+    }
+    if (!cfg.enabled) return sendJsonError(res, 503, 'disabled', 'Source search is turned off in the proxy config.');
+
+    const key = sourcesCacheKey(reqData);
+    const hit = sourcesCache.get(key);
+    if (hit) {
+      return sendJson(res, 200, { sources: hit, usage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, costUsd: 0 }, latencyMs: 0, cached: true });
+    }
+    if (!apiKey) return sendJsonError(res, 503, 'no_key', 'The proxy has no OpenRouter API key configured.');
+    if (ledger.isExceeded()) {
+      return sendJsonError(res, 429, 'budget_exceeded', 'The local spending cap has been reached; no request was sent.');
+    }
+
+    const tier = config.tiers[cfg.tier] ? cfg.tier : 'low';
+    const maxShown = Math.max(1, Number(cfg.maxShown) || 3);
+    const maxResults = Math.max(maxShown, Number(cfg.maxResults) || 5);
+    const engine = typeof cfg.engine === 'string' && cfg.engine ? cfg.engine : 'exa';
+    const route = {
+      tier,
+      model: config.tiers[tier].model,
+      tools: [{ type: 'openrouter:web_search', parameters: { engine, max_results: maxResults, max_uses: 1 } }],
+    };
+    const upstreamBody = buildRequestBody({ route, messages: buildSourcesMessages(reqData, { maxShown }), config, kind: 'sources' });
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(upstreamTimeoutMs)]);
+    const result = await streamCompletion({ baseUrl: upstreamBase, apiKey, body: upstreamBody, signal });
+
+    if (result.usage.costUsd > 0) ledger.add(result.usage.costUsd);
+    const ok = !result.error;
+    if (result.error?.code !== 'aborted') {
+      telemetry.recordCall({ kind: 'sources', tier, model: route.model, latencyMs: result.latencyMs, ttftMs: result.ttftMs, usage: result.usage, url: reqData.article.url, ok });
+      log(
+        `[llm] kind=sources tier=${tier} status=${ok ? 'ok' : result.error.code} annotations=${result.annotations.length} ` +
+          `cost=$${result.usage.costUsd.toFixed(6)} latency=${result.latencyMs}ms`,
+      );
+    }
+    if (result.error) {
+      if (result.error.code === 'aborted') return res.end();
+      return sendJsonError(res, 502, result.error.code, result.error.message);
+    }
+
+    // The model only ranks/labels; if its JSON is unusable we still have the search results.
+    let picks = [];
+    try {
+      const parsed = parseModelJson(result.text);
+      if (Array.isArray(parsed?.sources)) picks = parsed.sources;
+    } catch {
+      picks = [];
+    }
+    const sources = selectSources({ annotations: normalizeAnnotations(result.annotations), picks, article: reqData.article, max: maxShown });
+    sourcesCache.set(key, sources);
+    return sendJson(res, 200, { sources, usage: result.usage, latencyMs: result.latencyMs, cached: false });
+  }
+
+  server.beliefLens = { ledger, telemetry, triageCache, sourcesCache, hasKey: Boolean(apiKey) };
   return server;
 }
 

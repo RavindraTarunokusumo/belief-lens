@@ -49,6 +49,16 @@
     "modules": ["fact_spin", "omissions"],
     "maxResults": 3
   },
+  "sources": {
+    "$comment": "On-demand 'Find sources' for verifiable claims (POST /api/sources): one call with one web search (max_uses 1). Uses OpenRouter's server-side search engine ('exa') so real publisher url_citation annotations are emitted (native Google grounding omits annotations on OpenRouter). Independent of grounding; cached per claim on the proxy.",
+    "enabled": true,
+    "tier": "low",
+    "engine": "exa",
+    "maxResults": 5,
+    "maxShown": 3,
+    "maxTokens": 800,
+    "cacheSize": 500
+  },
   "budget": {
     "$comment": "Hard local spend cap in USD tracked from OpenRouter usage.cost. Requests are refused once spent >= capUsd.",
     "capUsd": 5.0

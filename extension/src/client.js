@@ -106,6 +106,13 @@ export function createClient({ getSource, getUrl = () => location.href }) {
         handlers,
       );
     },
+    /** One "Find sources" lookup for a claim. handlers: { onDone({ sources, usage, cached }), onError }. */
+    findSources({ claim, context = '' }, handlers) {
+      return run(async () => {
+        const s = await source();
+        return { type: 'sources', claim, context, source: { url: s.url, title: s.title, siteName: s.siteName || '' } };
+      }, handlers);
+    },
     telemetry(event, module) {
       try {
         const port = chrome.runtime.connect({ name: PORT_NAME });

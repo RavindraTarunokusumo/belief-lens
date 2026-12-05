@@ -25,8 +25,12 @@ export function summarizeUpstreamError(status, bodyText, apiKey) {
 
 export function buildRequestBody({ route, messages, config, kind }) {
   const tierConfig = config.tiers?.[route.tier];
-  const baseMaxTokens = kind === 'triage' ? config.limits.maxTokens.triage : config.limits.maxTokens.module;
-  const maxTokens = tierConfig?.maxTokens ?? baseMaxTokens;
+  const maxTokens =
+    kind === 'triage'
+      ? config.limits.maxTokens.triage
+      : kind === 'sources'
+        ? (config.sources?.maxTokens ?? 400)
+        : (tierConfig?.maxTokens ?? config.limits.maxTokens.module);
   const reasoning = tierConfig?.reasoning ?? config.defaults.reasoning;
   const body = {
     model: route.model,
@@ -58,7 +62,8 @@ const EMPTY_USAGE = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cos
 
 /**
  * Streams one chat completion. Resolves (never rejects) with
- * { text, usage, ttftMs, latencyMs, error? } where error is { code, message } with sanitised text.
+ * { text, usage, ttftMs, latencyMs, annotations, error? } where error is { code, message } with sanitised text.
+ * `annotations` collects raw url_citation annotations from web search (delta or message form).
  * `signal` aborts the request (client disconnect or timeout).
  */
 export async function streamCompletion({ baseUrl, apiKey, body, signal, onDelta = () => {}, fetchImpl = fetch }) {
@@ -67,11 +72,13 @@ export async function streamCompletion({ baseUrl, apiKey, body, signal, onDelta 
   let usage = null;
   let ttftMs = null;
   let error = null;
+  const annotations = [];
   const finish = () => ({
     text,
     usage: usage ?? { ...EMPTY_USAGE },
     ttftMs: ttftMs ?? 0,
     latencyMs: Math.round(performance.now() - t0),
+    annotations,
     ...(error ? { error } : {}),
   });
 
@@ -131,7 +138,11 @@ export async function streamCompletion({ baseUrl, apiKey, body, signal, onDelta 
       done = true;
       return;
     }
-    const content = chunk.choices?.[0]?.delta?.content;
+    const choice = chunk.choices?.[0];
+    for (const ann of [choice?.delta?.annotations, choice?.message?.annotations]) {
+      if (Array.isArray(ann)) annotations.push(...ann);
+    }
+    const content = choice?.delta?.content;
     if (typeof content === 'string' && content.length > 0) {
       if (ttftMs === null) ttftMs = Math.round(performance.now() - t0);
       text += content;

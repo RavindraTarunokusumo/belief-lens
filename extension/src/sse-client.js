@@ -162,7 +162,7 @@ export async function getJson({ proxyUrl, path, signal }) {
   }
 }
 
-/** POST JSON, expect a JSON reply (telemetry). Throws on failure. */
+/** POST JSON, expect a JSON reply (telemetry, sources). Throws Error (with `.code` from the proxy's error body when present) on failure. */
 export async function postJson({ proxyUrl, path, body, signal }) {
   let res;
   try {
@@ -172,11 +172,22 @@ export async function postJson({ proxyUrl, path, body, signal }) {
       body: JSON.stringify(body ?? {}),
       signal,
     });
-  } catch {
-    throw new Error(`Could not reach the Belief Lens proxy at ${proxyUrl}. Is it running?`);
+  } catch (err) {
+    const e = new Error(isAbort(err, signal) ? 'Request aborted' : `Could not reach the Belief Lens proxy at ${proxyUrl}. Is it running?`);
+    e.code = isAbort(err, signal) ? 'aborted' : 'upstream_error';
+    throw e;
   }
   const text = await res.text().catch(() => '');
-  if (!res.ok) throw new Error(errorMessageFromBody(text, res.status));
+  if (!res.ok) {
+    const e = new Error(errorMessageFromBody(text, res.status));
+    try {
+      const code = JSON.parse(text)?.error?.code;
+      if (typeof code === 'string') e.code = code;
+    } catch {
+      // not JSON
+    }
+    throw e;
+  }
   try {
     return JSON.parse(text);
   } catch {

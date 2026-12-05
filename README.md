@@ -33,7 +33,7 @@ Nothing is sent anywhere until you ask.
 
 The five analyses:
 - **De-Hyped Core Claim** rewrites the headline or hook as one neutral sentence and lists the framing it removed.
-- **Fact vs. Spin Split** separates verifiable claims (with their evidence type) from speculation, prediction and value judgments.
+- **Fact vs. Spin Split** separates verifiable claims (with their evidence type) from speculation, prediction and value judgments. Each verifiable claim offers an on-demand **Find sources** lookup pointing to up to three outside sources where you can check it.
 - **Assumption X-Ray** surfaces the unstated premises the central conclusion depends on.
 - **Omission Radar** flags missing context, unheard stakeholders and counter-arguments.
 - **Rhetorical Pinpointing** tags loaded language and persuasion techniques. It highlights them in the article, or gives clickable timestamps on videos.
@@ -102,6 +102,7 @@ All model choices live in [`config/models.json`](config/models.json). Model IDs 
 | `limits.*` | Input character limits and `max_tokens` |
 | `caching.explicit` | Adds an OpenRouter `cache_control` breakpoint on the shared source prefix |
 | `grounding.*` | Optional OpenRouter web search for selected modules, at most one search per call (off by default) |
+| `sources.*` | On-demand **Find sources** lookup per verifiable claim (`POST /api/sources`, one search on the fast tier, cached per claim) |
 | `budget.capUsd` | Hard local spend cap in USD |
 | `server.*` | Bind host/port, optional extension-ID allowlist, dev page serving |
 
@@ -143,7 +144,7 @@ docs/        interface contract, screenshots
 
 ## Privacy
 
-- **When it sends anything:** only when you press **Analyze page** or run an analysis. It sends the page text or transcript to your local proxy, and from there to OpenRouter.
+- **When it sends anything:** only when you press **Analyze page**, run an analysis, or click **Find sources** on a claim. Analyses send the page text or transcript to your local proxy, and from there to OpenRouter. **Find sources** sends only that claim, its short anchor quote, and the page URL/title (to exclude the page itself) to the proxy and through OpenRouter to its web search provider.
 - **Settings:** the sidebar preference is kept in `chrome.storage.sync`, which makes no network call.
 - **Telemetry:** the proxy's telemetry stays on your machine (`GET /api/stats`). It stores hashed URLs, never raw ones.
 

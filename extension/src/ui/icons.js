@@ -18,6 +18,8 @@ import playCircle from '@phosphor-icons/core/assets/bold/play-circle-bold.svg';
 import arrowClockwise from '@phosphor-icons/core/assets/bold/arrow-clockwise-bold.svg';
 import quotes from '@phosphor-icons/core/assets/bold/quotes-bold.svg';
 import clock from '@phosphor-icons/core/assets/bold/clock-bold.svg';
+import magnifyingGlass from '@phosphor-icons/core/assets/bold/magnifying-glass-bold.svg';
+import arrowUpRight from '@phosphor-icons/core/assets/bold/arrow-up-right-bold.svg';
 
 const ICONS = {
   'sidebar-simple': sidebarSimple,
@@ -39,6 +41,8 @@ const ICONS = {
   'arrow-clockwise': arrowClockwise,
   quotes,
   clock,
+  'magnifying-glass': magnifyingGlass,
+  'arrow-up-right': arrowUpRight,
 };
 
 /** Returns a <span class="icon"> holding the SVG (currentColor). */

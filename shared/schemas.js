@@ -181,9 +181,47 @@ export const MODULE_SCHEMAS = {
   }),
 };
 
-/** Schema lookup by call kind: 'triage' or a module id. */
+/** Kinds of outside source a "Find sources" result can be labelled with. */
+export const SOURCE_KINDS = ['official', 'dataset', 'news', 'reference', 'other'];
+
+/**
+ * "Find sources" (POST /api/sources): the model only ranks and labels web-search results. The proxy
+ * keeps a URL only if it appeared in the search tool's url_citation annotations; titles and snippets
+ * also come from those annotations, never from the model.
+ */
+export const SOURCES_SCHEMA = obj({
+  sources: arr(
+    obj({
+      url: str('URL copied exactly from one of the web search results. Never invent or edit a URL.'),
+      kind: { type: 'string', enum: SOURCE_KINDS },
+      published: str('Publication date as YYYY-MM-DD (or YYYY-MM / YYYY) if the search result shows it, else empty string.'),
+    }),
+    'Most useful search results for checking the claim, best first (max 5).',
+  ),
+});
+
+/**
+ * Response of POST /api/sources (built by the proxy, not by the model).
+ *   { sources: [{ url, title, domain, kind, published, snippet }], usage, latencyMs, cached }
+ */
+export const SOURCES_RESPONSE_SCHEMA = obj({
+  sources: arr(
+    obj({
+      url: str('http(s) URL taken from a search-result annotation.'),
+      title: str('Title from the search result ("" if none).'),
+      domain: str('Hostname of url without a leading "www.".'),
+      kind: { type: 'string', enum: [...SOURCE_KINDS, ''] },
+      published: str('YYYY[-MM[-DD]] or "".'),
+      snippet: str('Short excerpt from the search result ("" if none).'),
+    }),
+    'At most sources.maxShown items (config/models.json).',
+  ),
+});
+
+/** Schema lookup by call kind: 'triage', 'sources' or a module id. */
 export function schemaFor(kind) {
   if (kind === 'triage') return TRIAGE_SCHEMA;
+  if (kind === 'sources') return SOURCES_SCHEMA;
   const s = MODULE_SCHEMAS[kind];
   if (!s) throw new Error(`Unknown module: ${kind}`);
   return s;

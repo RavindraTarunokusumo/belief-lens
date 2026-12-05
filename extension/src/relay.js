@@ -75,6 +75,22 @@ export function validateMessage(msg) {
     }
     case 'health':
       return { ok: true, kind: 'health', path: '/api/health' };
+    case 'sources': {
+      if (typeof msg.claim !== 'string' || !msg.claim.trim() || msg.claim.length > 600) {
+        return { ok: false, message: 'Invalid claim' };
+      }
+      if (msg.context != null && typeof msg.context !== 'string') return { ok: false, message: 'Invalid context' };
+      if (!isObj(msg.source) || typeof msg.source.url !== 'string') return { ok: false, message: 'Invalid source' };
+      const s = msg.source;
+      const str = (v) => (typeof v === 'string' ? v : '');
+      const body = {
+        claim: msg.claim,
+        context: str(msg.context).slice(0, 400),
+        // only what the search needs: never the page text
+        source: { url: s.url, title: str(s.title), siteName: str(s.siteName) },
+      };
+      return { ok: true, kind: 'json', path: '/api/sources', body };
+    }
     default:
       return { ok: false, message: `Unknown message type: ${msg.type}` };
   }
@@ -95,6 +111,14 @@ export async function handlePortMessage(msg, post, signal, proxyUrl) {
       signal,
       onEvent: (event, data) => post({ event, data }),
     });
+  } else if (v.kind === 'json') {
+    // one JSON reply relayed as a single terminal 'done' or 'error'
+    try {
+      const data = await postJson({ proxyUrl: base, path: v.path, body: v.body, signal });
+      post({ event: 'done', data });
+    } catch (err) {
+      post({ event: 'error', data: { code: err.code || 'upstream_error', message: err.message } });
+    }
   } else if (v.kind === 'health') {
     try {
       const data = await getJson({ proxyUrl: base, path: v.path, signal });

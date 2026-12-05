@@ -163,6 +163,12 @@ function usageFacts(mod) {
   if (Number.isFinite(mod.latencyMs)) rows.push(['Time', `${(mod.latencyMs / 1000).toFixed(1)}s`]);
   const tier = mod.meta && mod.meta.tier;
   if (tier === 'high' || tier === 'low') rows.push(['Model', `${tier === 'high' ? 'High' : 'Low'} tier${mod.meta.escalated ? ' · escalated' : ''}`]);
+  // "Find sources" lookups for this module's claims (cached answers cost nothing and are not counted)
+  const looked = Object.values(isObj(mod.sources) ? mod.sources : {}).filter((s) => s && s.status === 'done' && !s.cached);
+  if (looked.length) {
+    const cost = looked.reduce((a, s) => a + (Number(s.usage && s.usage.costUsd) || 0), 0);
+    rows.push(['Sources', `${looked.length} search${looked.length === 1 ? '' : 'es'} · ${formatCost(cost)}`]);
+  }
   return rows;
 }
 
@@ -177,6 +183,7 @@ const freshMod = () => ({
   error: null,
   abort: null,
   run: 0,
+  sources: {}, // fact index -> { status: loading|done|error, items, usage, cached, error, abort }
 });
 // Reset in place but keep the run counter monotonic so stale handlers can never match a new run.
 const resetMod = (m) => Object.assign(m, freshMod(), { run: m.run });
@@ -818,6 +825,59 @@ export function mountOverlay({
       .catch(() => {});
   }
 
+  // ---------- "Find sources" (one on-demand web search per verifiable claim) ----------
+  function sourcesCtx(id) {
+    const mod = mods[id];
+    return {
+      enabled: !!(client && typeof client.findSources === 'function'),
+      get: (i) => mod.sources[i],
+      find: (i, fact) => findSources(id, i, fact),
+    };
+  }
+
+  function rerenderBody(id) {
+    drawers[id].bodySig = null;
+    safe(() => renderDrawer(id));
+  }
+
+  function findSources(id, i, fact) {
+    const mod = mods[id];
+    if (mod.status !== 'done' || !fact || typeof fact.statement !== 'string' || !fact.statement.trim()) return;
+    const prev = mod.sources[i];
+    if (prev && (prev.status === 'loading' || prev.status === 'done')) return;
+    const run = mod.run;
+    const entry = { status: 'loading', items: [], usage: null, cached: false, error: null, abort: null };
+    mod.sources[i] = entry;
+    const live_ = () => alive && mod.run === run && mod.sources[i] === entry;
+    rerenderBody(id);
+    const context = fact.anchor && typeof fact.anchor.quote === 'string' ? fact.anchor.quote.trim() : '';
+    const handlers = {
+      onDone: (ev) => {
+        if (!live_()) return;
+        entry.status = 'done';
+        entry.items = isObj(ev) && Array.isArray(ev.sources) ? ev.sources : [];
+        entry.usage = isObj(ev) && isObj(ev.usage) ? ev.usage : null;
+        entry.cached = !!(isObj(ev) && ev.cached);
+        entry.abort = null;
+        rerenderBody(id);
+        announce(entry.items.length ? `${Math.min(entry.items.length, 3)} sources found` : 'No sources found');
+        emitState();
+      },
+      onError: (ev) => {
+        if (!live_()) return;
+        entry.status = 'error';
+        entry.error = isObj(ev) ? ev : { code: '', message: '' };
+        entry.abort = null;
+        rerenderBody(id);
+      },
+    };
+    try {
+      entry.abort = client.findSources({ claim: fact.statement.trim().slice(0, 600), context: context.slice(0, 400) }, handlers);
+    } catch (e) {
+      handlers.onError({ code: 'upstream_error', message: e && e.message });
+    }
+  }
+
   function errorBox(err, onRetry) {
     return h(
       'div',
@@ -921,6 +981,7 @@ export function mountOverlay({
       kind,
       done: mod.status === 'done',
       page,
+      sources: id === 'fact_spin' ? sourcesCtx(id) : null,
     });
 
     clear(d.content);
@@ -980,6 +1041,18 @@ export function mountOverlay({
         /* ignore */
       }
       m.abort = null;
+      for (const s of Object.values(m.sources || {})) {
+        try {
+          if (s && typeof s.abort === 'function') s.abort();
+        } catch {
+          /* ignore */
+        }
+        if (s && s.status === 'loading') {
+          s.status = 'error';
+          s.error = { code: 'aborted', message: '' };
+        }
+        if (s) s.abort = null;
+      }
     }
     for (const k of Array.from(timers.keys())) cancel(k);
   }
@@ -999,7 +1072,17 @@ export function mountOverlay({
         usage: m.usage,
         latencyMs: m.latencyMs,
         error: m.status === 'error' ? m.error : null,
+        sources: m.status === 'done' ? exportSources(m.sources) : {},
       };
+    }
+    return out;
+  }
+
+  /** Finished source lookups only (plain data); in-flight ones are dropped and can be re-run. */
+  function exportSources(src) {
+    const out = {};
+    for (const [i, s] of Object.entries(isObj(src) ? src : {})) {
+      if (s && s.status === 'done') out[i] = { status: 'done', items: Array.isArray(s.items) ? s.items : [], usage: s.usage || null, cached: !!s.cached };
     }
     return out;
   }
@@ -1020,7 +1103,7 @@ export function mountOverlay({
       if (!s) continue;
       const m = mods[id];
       if (s.status === 'done' && isObj(s.result)) {
-        Object.assign(m, { status: 'done', open: !!s.open, result: s.result, meta: s.meta || null, usage: s.usage || null, latencyMs: Number.isFinite(s.latencyMs) ? s.latencyMs : null });
+        Object.assign(m, { status: 'done', open: !!s.open, result: s.result, meta: s.meta || null, usage: s.usage || null, latencyMs: Number.isFinite(s.latencyMs) ? s.latencyMs : null, sources: exportSources(s.sources) });
       } else if (s.status === 'error') {
         Object.assign(m, { status: 'error', open: !!s.open, error: s.error || { code: '', message: '' } });
       } else if (s.status === 'streaming' && resume) {

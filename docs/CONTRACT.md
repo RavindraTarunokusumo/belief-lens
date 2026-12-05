@@ -68,6 +68,26 @@ Server truncates to `limits.moduleMaxChars`. Tier chosen by routing (see §4). S
 Body: `{ "event": "pill_shown"|"analyze"|"module_run"|"module_open"|"run_all", "module"?: ModuleId, "url": string }`.
 Server stores a hash of the URL, never the raw URL. Returns `{ "ok": true }`.
 
+### `POST /api/sources` → `application/json`
+"Find sources" for one verifiable claim (Fact vs. Spin). Pointers for checking, never a verdict.
+Body: `{ "claim": string (≤ 600 chars), "context"?: string (anchor quote, cut to 400), "source": { "url", "title"?, "siteName"? } }`. The page text is never sent.
+
+- One call on `sources.tier` with `tools: [{ type: "openrouter:web_search", parameters: { engine: sources.engine /* default "exa" */, max_results: sources.maxResults, max_uses: 1 } }]` and the strict schema `sources` (`SOURCES_SCHEMA`: the model only ranks and labels results: `{ sources: [{ url, kind, published }] }`). Pinning an OpenRouter server search engine (such as `"exa"`) is required so OpenRouter emits `url_citation` annotations with real publisher URLs.
+- **URLs come only from the search tool's `url_citation` annotations** in the upstream stream. A model-written URL that matches no annotation is dropped; titles and snippets come from the annotations. If the model's JSON is unusable, the annotations are used in search order.
+- Filtering: http(s) only, no credentials; drops the analysed URL, any page on the analysed site, results whose title contains the analysed title (syndicated copies); one result per domain; at most `sources.maxShown`.
+- Cached in memory per sha256(claim + context + source.url) (`sources.cacheSize`, LRU). Cache hits cost nothing and make no upstream call.
+- Spend goes to the budget ledger; telemetry records it as kind `sources` (`GET /api/stats` → `sources`).
+
+| status | body |
+|---|---|
+| 200 | `{ "sources": [{ "url", "title", "domain", "kind": "official"\|"dataset"\|"news"\|"reference"\|"other"\|"", "published": "YYYY[-MM[-DD]]"\|"", "snippet" }], "usage": Usage, "latencyMs", "cached": boolean }` (`SOURCES_RESPONSE_SCHEMA`; an empty list means "no sources found") |
+| 400 | `{ "error": { "code": "bad_request", … } }` |
+| 503 | `{ "error": { "code": "disabled"\|"no_key", … } }` (`disabled` = `sources.enabled` is false) |
+| 429 | `{ "error": { "code": "budget_exceeded", … } }` (no request sent) |
+| 502 | `{ "error": { "code": "upstream_error", … } }` (failures are not cached) |
+
+`GET /api/health` also reports `"sources": boolean` (`sources.enabled`).
+
 ### `GET /api/stats`
 Aggregates: per-module run count, open count (click-through), mean latency/ttft, total + per-page cost, cache-hit tokens.
 
@@ -107,6 +127,7 @@ Content script opens `chrome.runtime.connect({ name: 'belief-lens' })` **per req
 - `{ type: 'module', module, source, triage }`
 - `{ type: 'telemetry', event, module?, url }`  (fire-and-forget; SW disconnects after)
 - `{ type: 'health' }` → SW posts `{ event: 'health', data: <health json> }`
+- `{ type: 'sources', claim, context?, source: { url, title, siteName } }` → `POST /api/sources`; SW posts exactly one `{ event: 'done', data: <200 body> }` or `{ event: 'error', data: { code, message } }` (code taken from the proxy's error body)
 
 SW posts back `{ event: 'meta'|'delta'|'done'|'error', data }` mirroring the SSE stream, then disconnects after a terminal event. If the content script disconnects first, the SW aborts the fetch.
 SW reads `proxyUrl` from `chrome.storage.sync` (default `http://127.0.0.1:8787`). Options page edits it.
@@ -122,11 +143,14 @@ Used by both the service worker and `dev/chrome-shim.js`. Guarantees exactly one
 export function createClient({ getSource }) => ({
   runTriage({ onMeta, onDelta, onDone, onError }) => abortFn,
   runModule(moduleId, triage, { onMeta, onDelta, onDone, onError }) => abortFn,
+  findSources({ claim, context }, { onDone, onError }) => abortFn,   // onDone({ sources, usage, cached })
   telemetry(event, module?) => void,
   health() => Promise<health>,
 })
 ```
 `getSource()` is async and cached (extraction runs on first Analyze click, not at page load).
+
+**Find sources UI** (Fact vs. Spin → Verifiable claims, once the module is done; hidden if the client has no `findSources`): a "Find sources" action per claim (tooltip states that the claim goes to a search provider via OpenRouter) → shimmer → "Where to check this" with up to 3 chips (domain derived from the URL by the UI, kind, date, title as text) opening in a new tab with `rel="noopener noreferrer"`, or "No sources found". The UI renders only `http(s)` URLs without credentials from the `sources` reply, via `setAttribute('href')` + `textContent`, never HTML, and never linkifies URLs inside model text. Search cost appears as a "Sources" row in the module's usage facts.
 
 ### `extension/src/ui/index.js` — what content.js calls
 ```js
@@ -187,4 +211,4 @@ same-origin proxy using `streamFromProxy`.
 | `leave` | `{ show: 'pill'\|'panel'\|'none', snapshot }` | what the tab shows when the panel closes |
 
 - **Tab → panel events:** `{ event: 'pageChanged', detection, url }` (SPA navigation; `detection: null` = nothing to analyse) and `{ event: 'superseded' }` (another panel took the tab; do not reconnect). After a full navigation the panel reconnects to the new content script.
-- **Snapshot:** `{ v: 1, stage: 'idle'|'ready', detection, kind, triage, mods: { [id]: { status, open, result, meta, usage, latencyMs, error } } }`. `streaming` modules resume in the panel; when returning to the overlay they come back `idle`.
+- **Snapshot:** `{ v: 1, stage: 'idle'|'ready', detection, kind, triage, mods: { [id]: { status, open, result, meta, usage, latencyMs, error, sources } } }`. `sources` = finished "Find sources" lookups keyed by fact index: `{ [i]: { status: 'done', items, usage, cached } }` (in-flight lookups are dropped). `streaming` modules resume in the panel; when returning to the overlay they come back `idle`.

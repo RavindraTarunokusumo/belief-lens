@@ -410,3 +410,115 @@ test('floating dock: native side panel hides the overlay; refusal falls back to 
     h.unmount();
   }
 });
+
+test('find sources: on-demand per verifiable claim; only safe http(s) links from the sources reply are rendered', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { client, calls, handlers } = makeClient();
+  const lookups = [];
+  client.findSources = (args, h) => {
+    lookups.push({ args, h });
+    return () => calls.aborted.push('sources');
+  };
+  const h = mod.mountOverlay({ detection: { kind: 'article', label: 'Article' }, client });
+  q('.pill').click();
+  q('.intro .btn.primary').click();
+  handlers.triage.onDone({ result: { content_type: 'News Report', tldr: 'x', recommended_modules: [] }, usage: {}, latencyMs: 1 });
+  const drawer = shadow().querySelectorAll('.drawer')[1];
+  drawer.querySelector('.drawer-toggle').click(); // run fact_spin
+
+  const result = {
+    facts: [
+      { statement: 'The report is online at https://evil.example/fake and says costs fell.', evidence_type: 'document', anchor: { quote: 'the board voted', t: -1 } },
+      { statement: 'Turnout was 41%.', evidence_type: 'metric', anchor: { quote: '', t: -1 } },
+    ],
+    spin: [{ statement: 'It will be a disaster.', spin_type: 'prediction', anchor: { quote: '', t: -1 } }],
+  };
+  // no button while streaming
+  handlers.modules.fact_spin.onDelta({ text: JSON.stringify(result).slice(0, 80) });
+  await tick();
+  assert.equal(drawer.querySelectorAll('.src-find').length, 0, 'no Find sources until the module is done');
+
+  handlers.modules.fact_spin.onDone({ result, usage: { costUsd: 0.001 }, latencyMs: 10 });
+  const buttons = drawer.querySelectorAll('.src-find');
+  assert.equal(buttons.length, 2, 'one Find sources action per verifiable claim, none on spin');
+  assert.match(buttons[0].getAttribute('title'), /search provider through OpenRouter/, 'privacy note in the tooltip');
+  assert.equal(lookups.length, 0, 'nothing is searched until the user asks');
+
+  buttons[0].click();
+  assert.equal(lookups.length, 1);
+  assert.equal(lookups[0].args.claim, result.facts[0].statement);
+  assert.equal(lookups[0].args.context, 'the board voted');
+  assert.ok(drawer.querySelector('.src-block[aria-busy="true"] .shimmer'), 'loading shimmer while searching');
+  assert.match(drawer.querySelector('.src-label').textContent, /Where to check this/);
+  drawer.querySelector('.src-find').click(); // second claim, still idle
+  assert.equal(lookups.length, 2);
+
+  lookups[0].h.onDone({
+    sources: [
+      { url: 'javascript:alert(1)', title: 'XSS', domain: 'trusted.gov' },
+      { url: 'data:text/html,<b>x</b>', title: 'data', domain: 'trusted.gov' },
+      { url: 'https://trusted.gov@evil.example/', title: 'Official report', domain: 'trusted.gov' },
+      { url: 'https://www.agency.example.gov/report', title: '<img src=x onerror=alert(1)>Report', domain: 'spoofed.example', kind: 'official', published: '2026-03-12' },
+      { url: 'http://stats.example.org/t1', title: 'Table 1', kind: 'dataset', published: 'soon' },
+      { url: 'https://news.example.net/a', title: 'News A', kind: 'news' },
+      { url: 'https://news.example.net/b', title: 'One too many' },
+    ],
+    usage: { costUsd: 0.0151 },
+    cached: false,
+  });
+  const links = [...drawer.querySelectorAll('a.src')];
+  assert.deepEqual(
+    links.map((a) => a.getAttribute('href')),
+    ['https://www.agency.example.gov/report', 'http://stats.example.org/t1', 'https://news.example.net/a'],
+    'javascript:, data: and credential-disguised URLs are never rendered; at most 3 chips',
+  );
+  assert.ok(links.every((a) => a.getAttribute('target') === '_blank' && a.getAttribute('rel') === 'noopener noreferrer'));
+  assert.equal(links[0].querySelector('.src-d').textContent, 'agency.example.gov', 'domain shown is derived from the real URL');
+  assert.equal(links[0].querySelector('img'), null, 'titles are text, never HTML');
+  assert.match(links[0].querySelector('.src-t').textContent, /<img/);
+  assert.equal(links[0].querySelector('.src-date').textContent, '2026-03-12');
+  assert.equal(links[1].querySelector('.src-date'), null, 'malformed dates are hidden');
+  assert.ok(![...drawer.querySelectorAll('a')].some((a) => /evil\.example/.test(a.getAttribute('href') || '')), 'URLs inside model text are never linkified');
+  assert.ok(!/confirmed|\bfalse\b|debunked|verified/i.test(drawer.querySelector('.src-block').textContent), 'no verdict language');
+
+  lookups[1].h.onDone({ sources: [], usage: { costUsd: 0.012 }, cached: false });
+  assert.match(drawer.textContent, /No sources found\./);
+  assert.match(drawer.querySelector('.meta').textContent, /Sources.*2 searches.*\$0\.027/, 'search cost counted in the usage facts');
+
+  // the hand-off keeps finished lookups
+  const snap = h.exportState();
+  assert.equal(snap.mods.fact_spin.sources[0].items.length, 7);
+  h.unmount();
+});
+
+test('find sources: errors offer a retry; hidden when the client has no findSources', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { client, handlers } = makeClient();
+  const lookups = [];
+  client.findSources = (args, h) => (lookups.push(h), () => {});
+  const h = mod.mountOverlay({ detection: { kind: 'video', label: 'Transcript ready' }, client });
+  q('.pill').click();
+  q('.intro .btn.primary').click();
+  handlers.triage.onDone({ result: { content_type: 'Video Commentary', tldr: 'x', recommended_modules: [] }, usage: {}, latencyMs: 1 });
+  const drawer = shadow().querySelectorAll('.drawer')[1];
+  drawer.querySelector('.drawer-toggle').click();
+  handlers.modules.fact_spin.onDone({ result: { facts: [{ statement: 'He cites a 2024 study.', evidence_type: 'attributed_report', anchor: { quote: 'x', t: 30 } }], spin: [] }, usage: {}, latencyMs: 1 });
+  assert.ok(drawer.querySelector('.cite-time'), 'video timestamp chip still shown');
+  drawer.querySelector('.src-find').click();
+  lookups[0].onError({ code: 'upstream_error', message: 'x' });
+  assert.match(drawer.querySelector('.src-none').textContent, /Couldn't search/);
+  drawer.querySelector('.src-retry').click();
+  assert.equal(lookups.length, 2, 'retry runs a new search');
+  h.unmount();
+
+  // a client without findSources (older build) shows no action at all
+  const plain = makeClient();
+  const h2 = mod.mountOverlay({ detection: { kind: 'article', label: 'Article' }, client: plain.client });
+  q('.pill').click();
+  q('.intro .btn.primary').click();
+  plain.handlers.triage.onDone({ result: { content_type: 'News Report', tldr: 'x', recommended_modules: [] }, usage: {}, latencyMs: 1 });
+  shadow().querySelectorAll('.drawer-toggle')[1].click();
+  plain.handlers.modules.fact_spin.onDone({ result: { facts: [{ statement: 'A.', evidence_type: 'metric', anchor: { quote: '', t: -1 } }], spin: [] }, usage: {}, latencyMs: 1 });
+  assert.equal(shadow().querySelectorAll('.src-find').length, 0);
+  h2.unmount();
+});

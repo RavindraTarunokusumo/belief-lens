@@ -191,6 +191,91 @@ function group(title, note, children, accent) {
 
 const emptyNote = (text) => h('p', { class: 'empty', text });
 
+// ---------- "Find sources" (Fact vs. Spin → Verifiable claims) ----------
+
+export const SOURCES_MAX_SHOWN = 3;
+export const SOURCES_PRIVACY_NOTE =
+  'Searches the web for places to check this claim. The claim text is sent to a search provider through OpenRouter (one search, about $0.02).';
+
+const SOURCE_KIND_LABELS = { official: 'Official', dataset: 'Data', news: 'News', reference: 'Reference' };
+
+/**
+ * A source URL that is safe to render as a link: http(s), no embedded credentials. Returns
+ * { href, domain } with the domain derived from the URL itself (never from server/model text),
+ * so a misleading title cannot disguise where the link goes. Anything else returns null.
+ */
+export function safeSourceLink(raw) {
+  if (typeof raw !== 'string') return null;
+  let u;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password || !u.hostname) return null;
+  return { href: u.href, domain: u.hostname.toLowerCase().replace(/^www\./, '') };
+}
+
+function sourceChip(s) {
+  const link = safeSourceLink(s && s.url);
+  if (!link) return null;
+  const title = truncate(str(s.title), 80);
+  const published = /^\d{4}(-\d{2}){0,2}$/.test(str(s.published)) ? str(s.published) : '';
+  const kind = SOURCE_KIND_LABELS[s.kind] || '';
+  // Built with textContent + setAttribute only: nothing from the response is ever parsed as HTML.
+  return h(
+    'li',
+    {},
+    h(
+      'a',
+      {
+        class: 'src',
+        href: link.href,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        referrerpolicy: 'no-referrer',
+        title: `${title ? `${title} — ` : ''}${link.domain}`,
+      },
+      h('span', { class: 'src-top' }, h('span', { class: 'src-d', text: link.domain }), kind ? h('span', { class: 'src-k', text: kind }) : null, published ? h('span', { class: 'src-date', text: published }) : null, icon('arrow-up-right')),
+      title ? h('span', { class: 'src-t', text: title }) : null,
+    ),
+  );
+}
+
+/** Sources block under one verifiable claim. Only shown once the module is done. */
+function sourcesBlock(i, it, ctx) {
+  const src = ctx.sources;
+  if (!ctx.done || !src || !src.enabled) return null;
+  const st = src.get(i);
+  const find = () => src.find(i, it);
+  if (!st) {
+    return h(
+      'div',
+      { class: 'src-row' },
+      h('button', { class: 'src-find', type: 'button', title: SOURCES_PRIVACY_NOTE, 'aria-label': `Find sources to check: ${truncate(str(it.statement), 80)}`, onclick: find }, icon('magnifying-glass'), h('span', { text: 'Find sources' })),
+    );
+  }
+  const head = h('div', { class: 'src-label', text: 'Where to check this' });
+  if (st.status === 'loading') {
+    return h('div', { class: 'src-block', 'aria-busy': 'true', 'aria-label': 'Searching for sources' }, head, h('div', { class: 'src-skel' }, h('span', { class: 'shimmer' }), h('span', { class: 'shimmer' }), h('span', { class: 'shimmer' })));
+  }
+  if (st.status === 'error') {
+    return h(
+      'div',
+      { class: 'src-block' },
+      head,
+      h('p', { class: 'src-none' }, h('span', { text: st.error && st.error.code === 'budget_exceeded' ? 'The budget cap is reached, so the search was not sent. ' : "Couldn't search right now. " }), h('button', { class: 'src-retry', type: 'button', title: SOURCES_PRIVACY_NOTE, onclick: find, text: 'Try again' })),
+    );
+  }
+  const chips = list(st.items).map(sourceChip).filter(Boolean).slice(0, SOURCES_MAX_SHOWN);
+  return h(
+    'div',
+    { class: 'src-block' },
+    head,
+    chips.length ? h('ul', { class: 'src-list' }, chips) : h('p', { class: 'src-none', text: 'No sources found.' }),
+  );
+}
+
 // ---------- per-module renderers ----------
 
 function renderCoreClaim(d, ctx) {
@@ -223,13 +308,14 @@ function renderFactSpin(d, ctx) {
   const hasSpin = Array.isArray(d.spin);
   if (!facts.length && !spin.length && !(ctx.done && (hasFacts || hasSpin))) return null;
 
-  const item = (it, group) =>
+  const item = (it, group, i) =>
     h(
       'div',
       { class: 'item' },
       h('p', { class: 'item-text', text: str(it.statement) }),
       group === 'facts' ? chip(enumLabel('evidence', it.evidence_type, ctx.done), 'grey') : chip(enumLabel('spin', it.spin_type, ctx.done)),
       citation(it.anchor, ctx),
+      group === 'facts' ? sourcesBlock(i, it, ctx) : null,
     );
 
   return h(
@@ -239,7 +325,7 @@ function renderFactSpin(d, ctx) {
       ? group(
           'Verifiable claims',
           'Checkable in principle — not checked here',
-          facts.length ? facts.map((f) => item(f, 'facts')) : ctx.done ? emptyNote('No checkable claims were isolated.') : null,
+          facts.length ? facts.map((f, i) => item(f, 'facts', i)) : ctx.done ? emptyNote('No checkable claims were isolated.') : null,
           ctx.accent,
         )
       : null,
@@ -365,7 +451,8 @@ const RENDERERS = {
 
 /**
  * Render a module result (partial or final).
- * ctx: { moduleLabel, accent, kind, done, page? } (page defaults to the local DOM)
+ * ctx: { moduleLabel, accent, kind, done, page?, sources? } (page defaults to the local DOM)
+ *   sources (fact_spin only): { enabled, get(i) => { status, items, error } | undefined, find(i, fact) }
  * Returns an Element, or null when there is nothing renderable yet.
  */
 export function renderModule(moduleId, data, ctx) {

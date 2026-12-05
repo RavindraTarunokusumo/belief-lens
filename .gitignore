@@ -9,3 +9,6 @@ server/data/
 
 # local tooling
 .claude/
+
+# local planning notes
+TODO.md

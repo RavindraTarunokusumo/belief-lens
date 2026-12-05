@@ -86,7 +86,7 @@ Exactly one terminal event (`done` or `error`) per stream. Server aborts the ups
 ## 3. Prompt layout (prefix caching)
 
 Every module call for the same source sends a **byte-identical** first system message:
-`[ANALYST PREAMBLE (constant)] + [SOURCE BLOCK]` where the source block contains metadata then the text.
+`[ANALYST PREAMBLE (constant)] + [SOURCE BLOCK]` where the source block contains masthead-blinded metadata (omitting `siteName` and `url` to prevent publisher-reputation bias) then the text.
 For videos the text is rendered as lines `[t=SECONDS] caption text` (integer seconds). Module-specific instructions go in a **following** user message. With `caching.explicit`, the system message is sent as a content-part array with `cache_control: { type: "ephemeral" }` on the source part.
 
 Framing rule: prompts and UI copy describe *structure, framing, premises and omissions* — never true/false verdicts.

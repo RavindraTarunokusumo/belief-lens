@@ -89,12 +89,14 @@ describe('prompts', () => {
     assert.match(ANALYST_PREAMBLE, /ONLY one JSON object/);
   });
 
-  it('source block is deterministic and has metadata then the delimiter', () => {
+  it('source block is deterministic, blinds site/url, and has metadata then the delimiter', () => {
     const a = buildSourceBlock(ARTICLE, 1000);
     assert.equal(a, buildSourceBlock(structuredClone(ARTICLE), 1000));
     const lines = a.split('\n');
-    assert.deepEqual(lines.slice(0, 7).map((l) => l.split(':')[0]), ['Kind', 'Title', 'Site', 'Byline', 'Published', 'URL', 'Language']);
-    assert.equal(lines[8], '--- SOURCE TEXT ---');
+    assert.deepEqual(lines.slice(0, 5).map((l) => l.split(':')[0]), ['Kind', 'Title', 'Byline', 'Published', 'Language']);
+    assert.equal(lines[6], '--- SOURCE TEXT ---');
+    assert.ok(!a.includes(ARTICLE.siteName), 'siteName must be blinded');
+    assert.ok(!a.includes(ARTICLE.url), 'url must be blinded');
     assert.ok(a.includes('Critics say it is a disaster.'));
   });
 

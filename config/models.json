@@ -2,7 +2,7 @@
   "$comment": "Single source of truth for model selection. Model IDs must not appear anywhere else in the codebase.",
   "tiers": {
     "high": { "model": "google/gemini-4-carbon", "label": "High tier (reasoning)" },
-    "low": { "model": "google/gemini-3.8-flash", "label": "Low tier (fast)" }
+    "low": { "model": "openai/gpt-6-luna", "label": "Low tier (fast)" }
   },
   "defaults": {
     "temperature": 0.2,
@@ -25,15 +25,14 @@
       "$comment": "Escalate if ANY threshold is met by the Stage 1 hidden scores.",
       "anyOf": {
         "ideological_framing_gte": 6,
-        "rhetoric_density_gte": 7,
-        "verifiable_claim_count_gte": 20
+        "rhetoric_density_gte": 7
       }
     }
   },
   "limits": {
     "triageMaxChars": 6000,
     "moduleMaxChars": 120000,
-    "maxTokens": { "triage": 600, "module": 2000 }
+    "maxTokens": { "triage": 1000, "module": 2000 }
   },
   "caching": {
     "$comment": "Source text is sent as a byte-identical system-message prefix for every module call. explicit=true also adds an OpenRouter cache_control breakpoint on that block.",
@@ -47,7 +46,7 @@
   },
   "budget": {
     "$comment": "Hard local spend cap in USD tracked from OpenRouter usage.cost. Requests are refused once spent >= capUsd.",
-    "capUsd": 4.0
+    "capUsd": 5.0
   },
   "server": {
     "host": "127.0.0.1",

@@ -68,8 +68,9 @@ The extension talks to the proxy at `http://127.0.0.1:8787` by default. You can 
 ## How it works
 
 - **The API key never reaches the browser.** It lives only in the proxy's `.env`, and is never logged or returned. The proxy binds to `127.0.0.1`. It only accepts requests from the extension (`chrome-extension://…`, optionally pinned to specific IDs) or its own dev origin, and requires `Content-Type: application/json`. That way websites can't spend your budget through it.
+- **Tailored analytical prompt and masthead blinding.** The analyst prompts (`server/prompts.js`) combine Entman framing analysis, Toulmin warrants, Key Assumptions Checks, and SemEval use-vs.-mention rhetoric rules—separating narrator framing from quoted or critiqued speech while favoring restraint on plain reporting. Publisher names and URLs are stripped from the source block so analysis reflects text mechanics rather than outlet reputation.
 - **Structured, streaming output.** Every model call uses a strict JSON schema (`shared/schemas.js`) and streams over server-sent events. The UI renders partial JSON as it arrives.
-- **Two model tiers, chosen per call.** The overview call returns hidden scores: rhetoric density, ideological framing, and the number of checkable claims. When any score crosses its threshold, Assumption X-Ray and Omission Radar escalate from the fast tier to the reasoning tier. Everything else stays on the fast tier.
+- **Two model tiers, chosen per call.** The overview call scores rhetoric density and ideological framing. When either score crosses its threshold, Assumption X-Ray and Omission Radar escalate from the fast tier to the reasoning tier. Everything else stays on the fast tier.
 - **Prompt caching.** Every analysis of a page shares a byte-identical source prefix with an explicit cache breakpoint. In testing, a 7.8k-token transcript was read from cache at about 75% lower cost.
 - **A hard budget.** The proxy keeps a local spend ledger and refuses requests once the cap is reached.
 

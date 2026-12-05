@@ -296,6 +296,25 @@ describe('module routing and prompt layout', () => {
     assert.equal(r.events[0].data.escalated, false);
   });
 
+  it('applies per-tier reasoning and maxTokens overrides on escalated calls only', async () => {
+    const cfg = testConfig();
+    cfg.tiers.high.reasoning = { effort: 'high' };
+    cfg.tiers.high.maxTokens = 8000;
+    mock.results.triage = triageWith({ ideological_framing: 7 });
+    await boot({ config: cfg });
+    await stream(app, '/api/triage', { source: ARTICLE });
+
+    await stream(app, '/api/module', { module: 'assumptions', source: ARTICLE });
+    const escalatedReq = mock.requests.at(-1).body;
+    assert.deepEqual(escalatedReq.reasoning, { effort: 'high' });
+    assert.equal(escalatedReq.max_tokens, 8000);
+
+    await stream(app, '/api/module', { module: 'core_claim', source: ARTICLE });
+    const lowReq = mock.requests.at(-1).body;
+    assert.deepEqual(lowReq.reasoning, cfg.defaults.reasoning);
+    assert.equal(lowReq.max_tokens, cfg.limits.maxTokens.module);
+  });
+
   it('keeps a byte-identical system message across all five modules (and explicit cache_control)', async () => {
     await boot();
     for (const m of ['core_claim', 'fact_spin', 'assumptions', 'omissions', 'rhetoric']) {

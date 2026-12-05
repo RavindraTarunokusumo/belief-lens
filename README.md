@@ -82,7 +82,7 @@ All model choices live in [`config/models.json`](config/models.json). Model IDs 
 
 | Key | Purpose |
 |---|---|
-| `tiers.high.model` / `tiers.low.model` | The reasoning tier and the fast tier (any OpenRouter model ID) |
+| `tiers.high.*` / `tiers.low.*` | The reasoning tier and the fast tier (OpenRouter model IDs plus optional per-tier `reasoning` and `maxTokens` overrides) |
 | `routing.phase` | `1` = every call uses its base tier · `2` = score-based escalation |
 | `routing.triage`, `routing.modules.*` | Base tier for each call |
 | `routing.escalation` | Which modules escalate, to which tier, and the score thresholds (escalates if **any** threshold is met) |

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { escalationTrigger, resolveRoute } from '../../server/routing.js';
 import { parseEnvFile, loadApiKey } from '../../server/env.js';
-import { sanitizeMessage, summarizeUpstreamError } from '../../server/openrouter.js';
+import { buildRequestBody, sanitizeMessage, summarizeUpstreamError } from '../../server/openrouter.js';
 import {
   ANALYST_PREAMBLE,
   TRUNCATION_NOTE,
@@ -76,6 +76,25 @@ describe('routing', () => {
     assert.equal(resolveRoute(cfg, 'rhetoric').grounded, false);
     assert.equal(resolveRoute(cfg, 'triage').grounded, false);
     assert.equal(resolveRoute(testConfig(), 'fact_spin').grounded, false);
+  });
+
+  it('buildRequestBody uses per-tier reasoning and maxTokens overrides when set, falling back to defaults/limits', () => {
+    const cfg = testConfig();
+    cfg.tiers.high.reasoning = { effort: 'high' };
+    cfg.tiers.high.maxTokens = 8000;
+    const msgs = [{ role: 'user', content: 'hi' }];
+
+    const hiBody = buildRequestBody({ route: { tier: 'high', model: cfg.tiers.high.model }, messages: msgs, config: cfg, kind: 'assumptions' });
+    assert.deepEqual(hiBody.reasoning, { effort: 'high' });
+    assert.equal(hiBody.max_tokens, 8000);
+
+    const loModBody = buildRequestBody({ route: { tier: 'low', model: cfg.tiers.low.model }, messages: msgs, config: cfg, kind: 'core_claim' });
+    assert.deepEqual(loModBody.reasoning, cfg.defaults.reasoning);
+    assert.equal(loModBody.max_tokens, cfg.limits.maxTokens.module);
+
+    const loTriageBody = buildRequestBody({ route: { tier: 'low', model: cfg.tiers.low.model }, messages: msgs, config: cfg, kind: 'triage' });
+    assert.deepEqual(loTriageBody.reasoning, cfg.defaults.reasoning);
+    assert.equal(loTriageBody.max_tokens, cfg.limits.maxTokens.triage);
   });
 });
 

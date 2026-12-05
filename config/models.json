@@ -1,7 +1,12 @@
 {
   "$comment": "Single source of truth for model selection. Model IDs must not appear anywhere else in the codebase.",
   "tiers": {
-    "high": { "model": "google/gemini-4-carbon", "label": "High tier (reasoning)" },
+    "high": {
+      "model": "openai/gpt-6.1-terra",
+      "label": "High tier (reasoning)",
+      "reasoning": { "effort": "high" },
+      "maxTokens": 8000
+    },
     "low": { "model": "openai/gpt-6-luna", "label": "Low tier (fast)" }
   },
   "defaults": {

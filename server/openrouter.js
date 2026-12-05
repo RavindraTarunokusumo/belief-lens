@@ -24,7 +24,10 @@ export function summarizeUpstreamError(status, bodyText, apiKey) {
 }
 
 export function buildRequestBody({ route, messages, config, kind }) {
-  const maxTokens = kind === 'triage' ? config.limits.maxTokens.triage : config.limits.maxTokens.module;
+  const tierConfig = config.tiers?.[route.tier];
+  const baseMaxTokens = kind === 'triage' ? config.limits.maxTokens.triage : config.limits.maxTokens.module;
+  const maxTokens = tierConfig?.maxTokens ?? baseMaxTokens;
+  const reasoning = tierConfig?.reasoning ?? config.defaults.reasoning;
   const body = {
     model: route.model,
     messages,
@@ -36,7 +39,7 @@ export function buildRequestBody({ route, messages, config, kind }) {
     },
     max_tokens: maxTokens,
     temperature: config.defaults.temperature,
-    reasoning: config.defaults.reasoning,
+    reasoning,
   };
   if (route.tools) body.tools = route.tools;
   return body;

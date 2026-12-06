@@ -33,6 +33,8 @@
   --ink: #111111;
   --ink2: #2F3437;
   --mute: #6F6C67; /* a touch darker than #787774 for small-size contrast */
+  --on-ink: #FFFFFF;
+  --ink-hover: #2A2A2A;
   /* signal orange */
   --o50: #FFF4EA;
   --o100: #FFE3CA;
@@ -40,6 +42,10 @@
   --o500: #F2711C;
   --o700: #C2500A;
   --o900: #8A3A06;
+  /* highlights & effects */
+  --shimmer-hi: rgba(255, 255, 255, 0.95);
+  --btn-sheen: rgba(255, 255, 255, 0.16);
+  --btn-stripe: rgba(255, 255, 255, 0.07);
   /* type — private "BL" faces are registered by fonts.js; the rest is the fallback stack */
   --sans: "BL Inter", "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --serif: "BL Newsreader", "Newsreader", "Iowan Old Style", Charter, Georgia, serif;
@@ -59,6 +65,33 @@
   letter-spacing: normal;
   text-transform: none;
   font-variant-numeric: normal;
+  color-scheme: light;
+}
+
+.root.dark {
+  color-scheme: dark;
+  --bg: #161615;
+  --surface: #1D1D1B;
+  --sunk: #252522;
+  --line: #2F2F2B;
+  --neutral: #45443E;
+  --rail: #3A3934;
+  --rule: #525049;
+  --meta: #8A877F;
+  --ink: #F4F3EF;
+  --ink2: #D8D6CF;
+  --mute: #A4A198;
+  --on-ink: #161615;
+  --ink-hover: #E2E0DA;
+  --o50: #2C1E14;
+  --o100: #3D2718;
+  --o300: #FDBA74;
+  --o500: #F58233;
+  --o700: #FB9B50;
+  --o900: #FFD7B5;
+  --shimmer-hi: rgba(255, 255, 255, 0.08);
+  --btn-sheen: rgba(22, 22, 21, 0.14);
+  --btn-stripe: rgba(22, 22, 21, 0.10);
 }
 
 /* ---------- primitives ---------- */
@@ -164,8 +197,8 @@ ul { list-style: none; }
 .btn:hover:not(:disabled) { border-color: var(--ink); }
 .btn:active:not(:disabled) { transform: scale(0.98); }
 .btn:disabled { opacity: 0.45; }
-.btn.primary { background: var(--ink); border-color: var(--ink); color: #FFFFFF; font-weight: 600; }
-.btn.primary:hover:not(:disabled) { background: #2A2A2A; border-color: #2A2A2A; }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--ink-hover); border-color: var(--ink-hover); }
 .btn.primary:hover:not(:disabled) .icon { animation: zap 0.5s var(--ease); }
 .btn.big { width: 100%; }
 .btn.ghost { height: 30px; padding: 0 11px; font-size: 13px; }
@@ -178,7 +211,7 @@ ul { list-style: none; }
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.16) 50%, transparent 70%);
+  background: linear-gradient(100deg, transparent 30%, var(--btn-sheen) 50%, transparent 70%);
   transform: translateX(-120%);
   animation: sheen 4.8s ease-in-out 1.2s infinite;
   pointer-events: none;
@@ -187,7 +220,7 @@ ul { list-style: none; }
 .btn.run-all.running:disabled {
   opacity: 1;
   background-color: var(--ink2);
-  background-image: repeating-linear-gradient(-45deg, transparent 0 10px, rgba(255, 255, 255, 0.07) 10px 20px);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 10px, var(--btn-stripe) 10px 20px);
   background-size: 28.28px 28.28px;
   animation: stripes 0.9s linear infinite;
 }
@@ -209,6 +242,7 @@ ul { list-style: none; }
 .icon-btn:active { transform: scale(0.94); }
 .icon-btn.close:hover .icon { transform: rotate(90deg); }
 .icon-btn.min:hover .icon { transform: translateY(2px); }
+.icon-btn.theme:hover .icon { transform: rotate(-18deg); }
 
 /* ---------- dormant pill (Stage 0) ---------- */
 
@@ -411,7 +445,7 @@ ul { list-style: none; }
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+  background: linear-gradient(90deg, transparent, var(--shimmer-hi), transparent);
   animation: sweep 1.4s ease-in-out infinite;
 }
 .skel { display: flex; flex-direction: column; gap: 9px; padding: 4px 0; }
@@ -523,7 +557,7 @@ ul { list-style: none; }
 .drawer.suggested.idle .mod-ico .ring { border-color: var(--o300); animation: breathe-ring 3.2s ease-out infinite; animation-delay: calc(var(--i, 0) * 0.4s); }
 .drawer.streaming .mod-ico { background: var(--o50); color: var(--o700); }
 .drawer.streaming .mod-ico .ring { border-color: var(--o100); border-top-color: var(--o500); animation: spin 0.9s linear infinite; }
-.drawer.done .mod-ico { background: var(--ink); color: #FFFFFF; }
+.drawer.done .mod-ico { background: var(--ink); color: var(--on-ink); }
 .drawer.done .drawer-toggle:hover .mod-ico { background: var(--ink); color: var(--o300); }
 .drawer.error .mod-ico { background: var(--o50); color: var(--o700); }
 .drawer.flash .mod-ico { animation: pop 0.5s var(--spring); }
@@ -589,7 +623,7 @@ ul { list-style: none; }
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 .run-cue .icon { width: 12px; height: 12px; }
-.drawer-toggle:hover .run-cue { border-color: var(--ink); background: var(--ink); color: #FFFFFF; }
+.drawer-toggle:hover .run-cue { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
 .drawer-toggle:hover .run-cue .icon { transform: translateX(3px); }
 
 .caret { flex: none; width: 14px; height: 14px; color: var(--mute); transition: transform 0.6s var(--ease), color 0.15s ease; }
@@ -755,7 +789,7 @@ ul { list-style: none; }
   color: var(--ink);
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
-.cite.cite-time:hover { border-color: var(--ink); background: var(--ink); color: #FFFFFF; }
+.cite.cite-time:hover { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
 .cite.cite-time:hover .icon { color: var(--o300); transform: rotate(30deg); }
 .cite.cite-time:active { transform: scale(0.96); }
 .cite-t { font-family: var(--mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }

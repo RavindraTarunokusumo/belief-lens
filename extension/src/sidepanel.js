@@ -8,9 +8,22 @@ import { remotePage } from './ui/page.js';
 import { createClient } from './client.js';
 
 const PANEL_PORT = 'belief-lens-panel';
+const THEME_KEY = 'beliefLensDark';
 const tabId = Number(new URLSearchParams(location.search).get('tab'));
 const notice = document.getElementById('notice');
 const noticeText = document.getElementById('notice-text');
+
+function syncDark(v) {
+  document.documentElement.classList.toggle('dark', !!v);
+}
+try {
+  chrome.storage.sync.get({ [THEME_KEY]: false }).then((g) => syncDark(g && g[THEME_KEY])).catch(() => {});
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'sync' && changes && THEME_KEY in changes) syncDark(changes[THEME_KEY].newValue);
+  });
+} catch {
+  /* ignore */
+}
 
 let port = null;
 let seq = 0;
@@ -102,7 +115,7 @@ function mount(detection, snapshot) {
     initialState: snapshot,
     onUndock: (snap) => leave('panel', snap),
     onMinimize: (snap) => leave('pill', snap),
-    onClose: () => leave('none', null),
+    onClose: (snap) => leave('none', snap),
     onState: (snap) => request('state', { snapshot: snap }, 5000).catch(() => {}),
   });
 }

@@ -8,11 +8,17 @@
     /* Same tokens as the overlay (ui/styles.css): warm paper, hairlines, charcoal ink, Signal Orange for state. Fonts come from ui/fonts.js. */
     :root {
       --bg:#FFFFFF; --surface:#FBFBFA; --sunk:#F7F6F3; --line:#EAEAEA; --neutral:#CFCBC3;
-      --ink:#111111; --ink2:#2F3437; --mute:#787774;
+      --ink:#111111; --ink2:#2F3437; --mute:#787774; --on-ink:#FFFFFF; --ink-hover:#333333;
       --o50:#FFF4EA; --o500:#F2711C; --o700:#C2500A; --o900:#8A3A06;
       --sans:"BL Inter","Inter","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
       --serif:"BL Newsreader","Newsreader","Iowan Old Style",Charter,Georgia,serif;
       --mono:"BL JBMono","JetBrains Mono","SF Mono",Consolas,monospace;
+    }
+    html.dark {
+      color-scheme: dark;
+      --bg:#161615; --surface:#1D1D1B; --sunk:#252522; --line:#2F2F2B; --neutral:#45443E;
+      --ink:#F4F3EF; --ink2:#D8D6CF; --mute:#A4A198; --on-ink:#161615; --ink-hover:#E2E0DA;
+      --o50:#2C1E14; --o500:#F58233; --o700:#FB9B50; --o900:#FFD7B5;
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -34,8 +40,8 @@
     button { height:34px; padding:0 14px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font:500 13.5px/1.2 var(--sans); cursor:pointer; transition:background-color .15s ease, border-color .15s ease, transform .12s ease; }
     button:hover { border-color:var(--ink); }
     button:active { transform:scale(0.98); }
-    button.primary { background:var(--ink); border-color:var(--ink); color:#FFFFFF; font-weight:560; }
-    button.primary:hover { background:#333333; border-color:#333333; }
+    button.primary { background:var(--ink); border-color:var(--ink); color:var(--on-ink); font-weight:560; }
+    button.primary:hover { background:var(--ink-hover); border-color:var(--ink-hover); }
     #status { display:flex; align-items:center; gap:8px; margin-top:16px; font-size:13px; min-height:1.4em; color:var(--mute); }
     #status:empty { display:none; }
     .ver { margin:16px 0 0; font:400 12px/1.4 var(--mono); color:var(--mute); }

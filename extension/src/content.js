@@ -66,10 +66,20 @@ function main() {
       if (handle && typeof handle.toggle === 'function') {
         handle.toggle();
         sendResponse({ ok: true });
-      } else {
-        sendResponse({ ok: false });
+        return undefined;
       }
-      return undefined;
+      // Late-rendering page: try detecting once on demand before falling back to Settings.
+      evaluate()
+        .then(() => {
+          if (handle && typeof handle.toggle === 'function') {
+            handle.toggle();
+            sendResponse({ ok: true });
+          } else {
+            sendResponse({ ok: false });
+          }
+        })
+        .catch(() => sendResponse({ ok: false }));
+      return true;
     });
 
     chrome.runtime.onConnect.addListener((port) => {
@@ -149,7 +159,7 @@ function main() {
         const show = restoreAs;
         restoreAs = 'pill';
         if (!handle) return;
-        if (show === 'none') handle.dismiss?.();
+        if (show === 'none') handle.dismiss?.(latestSnap);
         else handle.restore?.(latestSnap, { show });
       });
     });

@@ -542,3 +542,125 @@ test('find sources: errors offer a retry; hidden when the client has no findSour
   assert.equal(shadow().querySelectorAll('.src-find').length, 0);
   h2.unmount();
 });
+
+test('dark mode toggle switches theme class, persists to storage, and syncs across panels', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const store = { beliefLensDark: false };
+  const listeners = new Set();
+  globalThis.chrome = {
+    storage: {
+      sync: {
+        get: async (defaults) => ({ ...defaults, ...store }),
+        set: async (patch) => Object.assign(store, patch),
+      },
+      onChanged: {
+        addListener: (fn) => listeners.add(fn),
+        removeListener: (fn) => listeners.delete(fn),
+      },
+    },
+  };
+  try {
+    const { client } = makeClient();
+    const h = mod.mountOverlay({ detection: { kind: 'article', label: 'Article' }, client });
+    await tick(20);
+    q('.pill').click();
+    const root = q('.root');
+    const btn = q('.icon-btn.theme');
+    assert.ok(btn, 'dark mode toggle button exists in panel header');
+    assert.equal(root.classList.contains('dark'), false);
+    assert.equal(btn.getAttribute('aria-pressed'), 'false');
+
+    btn.click();
+    assert.equal(root.classList.contains('dark'), true, 'clicking enables dark mode');
+    assert.equal(btn.getAttribute('aria-pressed'), 'true');
+    assert.equal(store.beliefLensDark, true, 'dark mode saved to chrome.storage.sync');
+
+    // Synced change from another tab/panel flips theme live.
+    for (const fn of listeners) fn({ beliefLensDark: { newValue: false } }, 'sync');
+    assert.equal(root.classList.contains('dark'), false, 'storage.onChanged syncs theme');
+
+    h.unmount();
+    assert.equal(listeners.size, 0, 'storage listener removed on unmount');
+  } finally {
+    delete globalThis.chrome;
+  }
+});
+
+test('closing panel and reopening via toggle preserves completed outputs, sources, and restores highlights', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { client, handlers } = makeClient();
+  let findCb;
+  client.findSources = (_req, h) => {
+    findCb = h;
+    return () => {};
+  };
+  const h = mod.mountOverlay({ detection: { kind: 'article', label: 'Article' }, client });
+  q('.pill').click();
+  q('.intro .btn.primary').click();
+
+  const tri = { content_type: 'Opinion/Editorial', tldr: 'Preserved summary after close.', rhetoric_density: 6, verifiable_claim_count: 2, ideological_framing: 5, recommended_modules: ['fact_spin'] };
+  handlers.triage.onDone({ result: tri, usage: {}, latencyMs: 100, ttftMs: 50 });
+
+  // Complete fact_spin (with a found source) and rhetoric; leave omissions streaming.
+  shadow().querySelectorAll('.drawer-toggle')[1].click();
+  handlers.modules.fact_spin.onDone({
+    result: { facts: [{ statement: 'Claim A', evidence_type: 'document', anchor: { quote: '', t: -1 } }], spin: [] },
+    usage: { costUsd: 0.001 },
+    latencyMs: 200,
+    ttftMs: 50,
+  });
+  q('.src-find').click();
+  findCb.onDone({
+    sources: [{ url: 'https://agency.example.gov/doc', title: 'Official doc', domain: 'agency.example.gov', kind: 'official', published: '2026-01', snippet: '' }],
+    usage: { costUsd: 0.015 },
+    cached: false,
+  });
+
+  shadow().querySelectorAll('.drawer-toggle')[4].click();
+  handlers.modules.rhetoric.onDone({
+    result: { overall_tone: 'heated', techniques: [{ technique: 'loaded_language', explanation: 'Loaded', anchor: { quote: 'a giveaway of public land', t: -1 } }] },
+    usage: {},
+    latencyMs: 150,
+    ttftMs: 40,
+  });
+  assert.ok(document.querySelectorAll('mark[data-belief-lens="rhetoric"]').length > 0);
+
+  // Start omissions (still streaming when user closes).
+  shadow().querySelectorAll('.drawer-toggle')[3].click();
+  assert.ok(shadow().querySelectorAll('.drawer')[3].classList.contains('streaming'));
+
+  // Close the panel via X.
+  q('.icon-btn.close').click();
+  assert.match(host().getAttribute('style'), /display:\s*none/, 'host hidden on close');
+  assert.equal(document.querySelectorAll('mark[data-belief-lens]').length, 0, 'highlights cleared while closed');
+
+  // Reopen via extension toolbar icon (toggle()).
+  h.toggle();
+  assert.ok(!/display:\s*none/.test(host().getAttribute('style')), 'host visible again after toggle()');
+  assert.equal(q('.panel').hidden, false, 'panel open again');
+  assert.equal(q('.tldr').textContent, 'Preserved summary after close.', 'triage summary preserved');
+  assert.ok(shadow().querySelectorAll('.drawer')[1].classList.contains('done'), 'fact_spin result preserved');
+  assert.equal(q('.src')?.getAttribute('href'), 'https://agency.example.gov/doc', 'found sources preserved');
+  assert.ok(shadow().querySelectorAll('.drawer')[4].classList.contains('done'), 'rhetoric result preserved');
+  assert.ok(document.querySelectorAll('mark[data-belief-lens="rhetoric"]').length > 0, 'rhetoric highlights restored');
+  assert.ok(shadow().querySelectorAll('.drawer')[3].classList.contains('idle'), 'interrupted streaming module reset to idle');
+
+  // Closing from native side panel with snapshot also preserves side-panel results on toggle().
+  const sidePanelSnap = {
+    v: 1,
+    stage: 'ready',
+    detection: { kind: 'article', label: 'Article' },
+    kind: 'article',
+    triage: { ...tri, tldr: 'Analyzed inside side panel.' },
+    mods: {
+      core_claim: { status: 'done', open: true, result: { original_hook: 'H', neutral_claim: 'Neutral claim kept.', removed_framing: [], anchor: { quote: '', t: -1 } }, meta: null, usage: {}, latencyMs: 100, error: null, sources: {} },
+    },
+  };
+  h.dismiss(sidePanelSnap);
+  assert.match(host().getAttribute('style'), /display:\s*none/);
+  h.toggle();
+  assert.equal(q('.tldr').textContent, 'Analyzed inside side panel.', 'side-panel triage retained on reopen');
+  assert.match(shadow().querySelectorAll('.drawer')[0].textContent, /Neutral claim kept/, 'side-panel module retained on reopen');
+
+  h.unmount();
+});

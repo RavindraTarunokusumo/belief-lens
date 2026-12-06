@@ -48,11 +48,25 @@ function renderHealth(h) {
 
 async function load() {
   try {
-    const { proxyUrl } = await chrome.storage.sync.get({ proxyUrl: DEFAULT_PROXY_URL });
+    const { proxyUrl, beliefLensDark } = await chrome.storage.sync.get({
+      proxyUrl: DEFAULT_PROXY_URL,
+      beliefLensDark: false,
+    });
     input.value = proxyUrl;
+    document.documentElement.classList.toggle('dark', !!beliefLensDark);
   } catch {
     input.value = DEFAULT_PROXY_URL;
   }
+}
+
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'sync' && changes && 'beliefLensDark' in changes) {
+      document.documentElement.classList.toggle('dark', !!changes.beliefLensDark.newValue);
+    }
+  });
+} catch {
+  /* dev page without chrome.storage */
 }
 
 $('form').addEventListener('submit', async (e) => {

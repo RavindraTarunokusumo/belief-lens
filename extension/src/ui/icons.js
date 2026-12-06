@@ -20,6 +20,8 @@ import quotes from '@phosphor-icons/core/assets/bold/quotes-bold.svg';
 import clock from '@phosphor-icons/core/assets/bold/clock-bold.svg';
 import magnifyingGlass from '@phosphor-icons/core/assets/bold/magnifying-glass-bold.svg';
 import arrowUpRight from '@phosphor-icons/core/assets/bold/arrow-up-right-bold.svg';
+import moon from '@phosphor-icons/core/assets/bold/moon-bold.svg';
+import sun from '@phosphor-icons/core/assets/bold/sun-bold.svg';
 
 const ICONS = {
   'sidebar-simple': sidebarSimple,
@@ -43,6 +45,8 @@ const ICONS = {
   clock,
   'magnifying-glass': magnifyingGlass,
   'arrow-up-right': arrowUpRight,
+  moon,
+  sun,
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

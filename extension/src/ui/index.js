@@ -27,6 +27,7 @@ const HOST_SIDEBAR_STYLE =
   'all: initial !important; position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; ' +
   'z-index: 2147483647 !important; display: block !important;';
 const PREF_KEY = 'beliefLensSidebar';
+const THEME_KEY = 'beliefLensDark';
 const SIDEBAR_W = 440; // px; also drives the panel width via --sidebar-w
 const MIN_PAGE_W = 480; // below this much remaining width the sidebar overlays instead of squeezing the page
 const PUSH_ATTR = 'data-belief-lens-push';
@@ -100,7 +101,7 @@ const viewportW = () => {
   return w > 0 ? w : 1280;
 };
 
-/** Remembered view preference (chrome.storage.sync; local to the browser profile, never a network call). */
+/** Remembered view preferences (chrome.storage.sync; local to the browser profile, never a network call). */
 const prefs = {
   async getSidebar() {
     try {
@@ -116,6 +117,31 @@ const prefs = {
     try {
       const area = globalThis.chrome && chrome.storage && chrome.storage.sync;
       if (area && typeof area.set === 'function') Promise.resolve(area.set({ [PREF_KEY]: !!v })).catch(() => {});
+    } catch {
+      /* preference is best-effort */
+    }
+  },
+  async getDark() {
+    try {
+      const area = globalThis.chrome && chrome.storage && chrome.storage.sync;
+      if (area && typeof area.get === 'function') {
+        const got = await area.get({ [THEME_KEY]: false });
+        return !!(got && got[THEME_KEY]);
+      }
+      if (globalThis.localStorage) return globalThis.localStorage.getItem(THEME_KEY) === '1';
+      return false;
+    } catch {
+      return false;
+    }
+  },
+  setDark(v) {
+    try {
+      const area = globalThis.chrome && chrome.storage && chrome.storage.sync;
+      if (area && typeof area.set === 'function') {
+        Promise.resolve(area.set({ [THEME_KEY]: !!v })).catch(() => {});
+        return;
+      }
+      if (globalThis.localStorage) globalThis.localStorage.setItem(THEME_KEY, v ? '1' : '0');
     } catch {
       /* preference is best-effort */
     }
@@ -219,6 +245,7 @@ export function mountOverlay({
   let cssDocked = false; // floating mode: in-page sidebar (fallback when the native side panel is unavailable)
   let native = false; // floating mode: hidden because Chrome's side panel shows this analysis
   let dismissed = false;
+  let dark = false;
   let stage = 'idle'; // idle | triage | ready | error
   let triageRun = 0;
   let tri = freshTriage();
@@ -321,6 +348,7 @@ export function mountOverlay({
 
   // panel header
   const brandMark = h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, createBrandSvg());
+  const themeBtn = h('button', { class: 'icon-btn theme', type: 'button', 'aria-pressed': 'false', onclick: onTrusted(() => toggleTheme()) });
   const dockBtn = h('button', { class: 'icon-btn dock', type: 'button', 'aria-pressed': 'false', onclick: onTrusted(() => toggleDock()) });
   const minBtn = h('button', { class: 'icon-btn min', type: 'button', title: 'Minimize', 'aria-label': 'Minimize Belief Lens', onclick: onTrusted(() => minimize()) }, icon('minus'));
   const closeBtn = h('button', { class: 'icon-btn close', type: 'button', title: 'Close', 'aria-label': 'Close Belief Lens', onclick: onTrusted(() => closeAll()) }, icon('x'));
@@ -328,7 +356,7 @@ export function mountOverlay({
     'header',
     { class: 'panel-head' },
     h('div', { class: 'brand' }, brandMark, h('span', { class: 'wordmark', text: 'Belief Lens' })),
-    h('div', { class: 'head-actions' }, dockBtn, minBtn, closeBtn),
+    h('div', { class: 'head-actions' }, themeBtn, dockBtn, minBtn, closeBtn),
   );
 
   // intro (stage 0 inside the panel)
@@ -437,6 +465,45 @@ export function mountOverlay({
     if (!dismissed && !embedded) host.setAttribute('style', native ? HOST_HIDDEN_STYLE : asSidebar ? HOST_SIDEBAR_STYLE : HOST_STYLE);
     renderPush();
     renderDockBtn();
+    renderTheme();
+  }
+
+  function renderTheme() {
+    rootEl.classList.toggle('dark', dark);
+    if (embedded) {
+      try {
+        document.documentElement.classList.toggle('dark', dark);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (themeBtn.dataset.dark === String(dark)) return;
+    themeBtn.dataset.dark = String(dark);
+    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    themeBtn.setAttribute('aria-pressed', String(dark));
+    themeBtn.setAttribute('aria-label', label);
+    themeBtn.title = label;
+    clear(themeBtn);
+    themeBtn.appendChild(icon(dark ? 'sun' : 'moon'));
+  }
+
+  function toggleTheme() {
+    dark = !dark;
+    prefs.setDark(dark);
+    renderTheme();
+  }
+
+  const onStorageChanged = (changes, areaName) => {
+    if (!alive || areaName !== 'sync' || !changes || !(THEME_KEY in changes)) return;
+    dark = !!changes[THEME_KEY].newValue;
+    safe(renderTheme);
+  };
+  try {
+    if (globalThis.chrome?.storage?.onChanged?.addListener) {
+      chrome.storage.onChanged.addListener(onStorageChanged);
+    }
+  } catch {
+    /* ignore */
   }
 
   // The sidebar pushes the page aside when there is room; on narrow windows it overlays instead.
@@ -535,7 +602,7 @@ export function mountOverlay({
 
   function closeAll() {
     if (embedded) {
-      if (onClose) onClose();
+      if (onClose) onClose(exportState());
       return;
     }
     dismiss();
@@ -566,11 +633,25 @@ export function mountOverlay({
     progressEl.classList.toggle('busy', busy);
   }
 
-  function dismiss() {
+  function dismiss(snap = null) {
+    if (snap && snap.stage === 'ready') importState(snap, { resume: false });
     abortAll();
+    // Reset any aborted in-flight work back to idle while preserving all finished triage/module/sources output.
+    if (stage === 'triage') {
+      tri = freshTriage();
+      triageSig = '';
+      stage = 'idle';
+    }
+    for (const id of MOD_IDS) {
+      if (mods[id].status === 'streaming') {
+        resetMod(mods[id]);
+        drawers[id].bodySig = null;
+      }
+    }
     page.clear();
     dismissed = true;
     native = false;
+    cssDocked = false;
     if (!embedded) host.setAttribute('style', HOST_HIDDEN_STYLE);
     pagePush.remove();
   }
@@ -1169,6 +1250,13 @@ export function mountOverlay({
       /* ignore */
     }
     try {
+      if (globalThis.chrome?.storage?.onChanged?.removeListener) {
+        chrome.storage.onChanged.removeListener(onStorageChanged);
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
       host.remove();
     } catch {
       /* ignore */
@@ -1203,23 +1291,38 @@ export function mountOverlay({
   renderAll();
   notePillShown();
   if (initialState) importState(initialState, { resume: embedded });
-  // Restore the remembered view; only affects how the panel opens, so a late answer is harmless.
+  // Restore remembered view preferences; a late answer is harmless.
   if (!embedded) prefs.getSidebar().then((v) => {
     if (!alive || v === docked) return;
     docked = v;
     safe(renderView);
+  });
+  prefs.getDark().then((v) => {
+    if (!alive || v === dark) return;
+    dark = v;
+    safe(renderTheme);
   });
 
   function toggle() {
     if (!alive || embedded) return;
     if (dismissed) {
       dismissed = false;
-      host.setAttribute('style', HOST_STYLE);
-      showPanel(true);
+      // Re-open directly in-page (toolbar clicks via sendMessage cannot invoke chrome.sidePanel.open).
+      if (docked) enterCssDock();
+      else view = 'panel';
+      renderAll();
+      if (mods.rhetoric.status === 'done') safe(highlightRhetoric);
+      keepFocus(true);
       return;
     }
     if (native) return;
-    showPanel(view !== 'panel');
+    if (view === 'panel') {
+      showPanel(false);
+    } else if (docked) {
+      enterCssDock();
+    } else {
+      showPanel(true);
+    }
   }
 
   return {

@@ -308,6 +308,19 @@ export function mountOverlay({
     fn(e);
   };
 
+  function createLensSvg() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const mk = (tag, attrs) => {
+      const node = typeof document.createElementNS === 'function' ? document.createElementNS(ns, tag) : document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      return node;
+    };
+    const svg = mk('svg', { class: 'lens-draw', viewBox: '0 0 44 44', fill: 'none', 'aria-hidden': 'true' });
+    svg.appendChild(mk('circle', { class: 'lens-circle', cx: '20', cy: '20', r: '17', pathLength: '100', transform: 'rotate(45 20 20)' }));
+    svg.appendChild(mk('line', { class: 'lens-handle', x1: '32.02', y1: '32.02', x2: '37.5', y2: '37.5', pathLength: '100' }));
+    return svg;
+  }
+
   function createBrandSvg() {
     const ns = 'http://www.w3.org/2000/svg';
     const mk = (tag, attrs) => {
@@ -397,7 +410,7 @@ export function mountOverlay({
     const toggle = h(
       'button',
       { class: 'drawer-toggle', type: 'button', 'aria-expanded': 'false', onclick: onTrusted(() => onRowClick(m.id)) },
-      h('span', { class: 'mod-ico', 'aria-hidden': 'true' }, icon(m.icon), h('span', { class: 'ring' })),
+      h('span', { class: 'mod-ico', 'aria-hidden': 'true' }, icon(m.icon), h('span', { class: 'ring' }), createLensSvg()),
       h('span', { class: 'drawer-main' }, h('span', { class: 'drawer-title' }, h('span', { class: 't', text: m.label }), tierSlot), subEl),
       statusEl,
       icon('caret-down', 'caret'),

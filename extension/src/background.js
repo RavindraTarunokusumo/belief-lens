@@ -1,4 +1,5 @@
-// MV3 service worker: relays content-script port requests to the local proxy.
+// MV3 service worker: handles content-script port requests directly via OpenRouter (BYOK)
+// or relays them to the optional local proxy server.
 import {
   handlePortMessage,
   isTerminalEvent,
@@ -6,6 +7,7 @@ import {
   PORT_NAME,
   DEFAULT_PROXY_URL,
 } from './relay.js';
+import { DEFAULT_DIRECT_SETTINGS, handleDirectPortMessage } from './direct.js';
 
 async function getProxyUrl() {
   try {
@@ -16,10 +18,41 @@ async function getProxyUrl() {
   }
 }
 
+async function getDirectSettings() {
+  try {
+    return await chrome.storage.local.get(DEFAULT_DIRECT_SETTINGS);
+  } catch {
+    return { ...DEFAULT_DIRECT_SETTINGS };
+  }
+}
+
+// Serialize local spend updates so concurrent module completions never clobber spentUsd.
+let spendQueue = Promise.resolve();
+function addLocalSpend(costUsd) {
+  const delta = Number.isFinite(costUsd) && costUsd > 0 ? costUsd : 0;
+  if (!delta) return Promise.resolve();
+  spendQueue = spendQueue
+    .then(async () => {
+      const { spentUsd } = await chrome.storage.local.get({ spentUsd: 0 });
+      const next = Math.round(((Number(spentUsd) || 0) + delta) * 1e6) / 1e6;
+      await chrome.storage.local.set({ spentUsd: next });
+    })
+    .catch(() => {});
+  return spendQueue;
+}
+
 // Chrome's native side panel (Chrome 116+): opened per tab from the overlay's dock button. The click in
 // the page is the user gesture; setOptions is not awaited so open() runs within that gesture.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !msg || msg.type !== 'openSidePanel') return undefined;
+  if (sender.id !== chrome.runtime.id || !msg) return undefined;
+  if (msg.type === 'openOptions') {
+    chrome.runtime.openOptionsPage().then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: String(err?.message || err).slice(0, 200) }),
+    );
+    return true;
+  }
+  if (msg.type !== 'openSidePanel') return undefined;
   const tabId = sender.tab && sender.tab.id;
   const sp = chrome.sidePanel;
   if (tabId == null || !sp || typeof sp.open !== 'function') {
@@ -85,9 +118,18 @@ chrome.runtime.onConnect.addListener((port) => {
     if (handled) return; // one message per port
     handled = true;
     try {
-      const proxyUrl = await getProxyUrl();
+      const settings = await getDirectSettings();
       if (closed) return;
-      await handlePortMessage(msg, post, ac.signal, proxyUrl);
+      if (settings.connectionMode === 'proxy') {
+        const proxyUrl = await getProxyUrl();
+        if (closed) return;
+        await handlePortMessage(msg, post, ac.signal, proxyUrl);
+      } else {
+        await handleDirectPortMessage(msg, post, ac.signal, {
+          settings,
+          addSpend: addLocalSpend,
+        });
+      }
     } catch (err) {
       post({ event: 'error', data: { code: 'upstream_error', message: String(err?.message || err).slice(0, 200) } });
     }

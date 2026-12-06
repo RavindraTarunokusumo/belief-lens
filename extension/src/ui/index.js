@@ -156,8 +156,8 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const nf = (n) => Number(n || 0).toLocaleString('en-US');
 
 const ERROR_COPY = {
-  budget_exceeded: 'The analysis budget is used up for now, so requests are paused to protect your spend.',
-  no_key: 'No API key is configured on the proxy yet. Add your OpenRouter key there and restart it.',
+  budget_exceeded: 'The local budget cap is reached, so requests are paused to protect your spend. Raise or reset it in Settings.',
+  no_key: 'No OpenRouter API key is configured yet. Open Settings to add your key.',
   upstream_error: 'The model provider hit a snag. Give it another try in a moment.',
   aborted: 'This request was cancelled before it finished.',
   parse_error: "The model's reply couldn't be read cleanly. Trying again usually helps.",
@@ -989,7 +989,18 @@ export function mountOverlay({
     }
   }
 
+  function openSettings() {
+    try {
+      if (globalThis.chrome?.runtime?.sendMessage) {
+        chrome.runtime.sendMessage({ type: 'openOptions' }, () => void chrome.runtime.lastError);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   function errorBox(err, onRetry) {
+    const needsSettings = err && (err.code === 'no_key' || err.code === 'budget_exceeded') && globalThis.chrome?.runtime?.sendMessage;
     return h(
       'div',
       { class: 'error-box', role: 'alert' },
@@ -998,7 +1009,12 @@ export function mountOverlay({
         'div',
         { class: 'err-text' },
         h('span', { text: errorText(err) }),
-        h('button', { class: 'btn ghost', type: 'button', onclick: onTrusted(onRetry) }, icon('arrow-clockwise'), h('span', { text: 'Retry' })),
+        h(
+          'div',
+          { class: 'chips' },
+          needsSettings ? h('button', { class: 'btn primary ghost', type: 'button', onclick: onTrusted(openSettings), text: 'Open Settings' }) : null,
+          h('button', { class: 'btn ghost', type: 'button', onclick: onTrusted(onRetry) }, icon('arrow-clockwise'), h('span', { text: 'Retry' })),
+        ),
       ),
     );
   }

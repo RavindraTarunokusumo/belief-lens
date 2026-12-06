@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "permissions": ["storage", "sidePanel"],
   "host_permissions": [
+    "https://openrouter.ai/*",
     "http://127.0.0.1/*",
     "http://localhost/*",
     "https://www.youtube.com/*"

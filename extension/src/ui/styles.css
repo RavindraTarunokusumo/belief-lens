@@ -548,7 +548,7 @@ ul { list-style: none; }
   color: var(--ink2);
   transition: background-color 0.2s ease, color 0.2s ease, transform 0.3s var(--spring);
 }
-.mod-ico .icon { width: 16px; height: 16px; }
+.mod-ico .icon { width: 16px; height: 16px; transition: transform 0.34s var(--spring), color 0.15s ease; }
 .mod-ico .ring { position: absolute; inset: -3px; border-radius: 9999px; border: 2px solid transparent; pointer-events: none; }
 .mod-ico .lens-draw {
   position: absolute;
@@ -571,8 +571,9 @@ ul { list-style: none; }
 .mod-ico .lens-circle { transition: stroke-dashoffset 0.22s ease 0.04s, opacity 0.16s ease 0.08s; }
 .mod-ico .lens-handle { transition: stroke-dashoffset 0.14s ease, opacity 0.12s ease; }
 
-.drawer-toggle:hover .mod-ico { transform: scale(1.04); background: var(--bg); color: var(--o500); }
-.drawer-toggle:hover .mod-ico .icon { transform: rotate(-6deg); }
+.drawer-toggle:hover .mod-ico { background: var(--bg); color: var(--o500); }
+.drawer:not(.streaming) .drawer-toggle:hover .mod-ico .icon,
+.drawer:not(.streaming) .drawer-toggle:focus-visible .mod-ico .icon { transform: scale(1.38); }
 .drawer:not(.streaming) .drawer-toggle:hover .lens-circle,
 .drawer:not(.streaming) .drawer-toggle:focus-visible .lens-circle {
   stroke-dashoffset: 0;

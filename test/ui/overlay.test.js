@@ -15,6 +15,7 @@ const ARTICLE = fs.readFileSync(path.join(root, 'dev', 'ui-preview', 'index.html
 let mod;
 let tmp;
 let skipReason = null;
+let activeShadow = null;
 
 before(async () => {
   // Build or import errors must FAIL the suite; only a missing attachShadow skips it.
@@ -38,7 +39,15 @@ before(async () => {
     skipReason = 'linkedom lacks attachShadow';
     return;
   }
-  mod = await import(pathToFileURL(file).href);
+  const loaded = await import(pathToFileURL(file).href);
+  mod = {
+    ...loaded,
+    mountOverlay(opts) {
+      const h = loaded.mountOverlay(opts);
+      activeShadow = h.shadow;
+      return h;
+    },
+  };
 });
 
 after(() => {
@@ -72,22 +81,33 @@ function makeClient() {
 }
 
 const host = () => document.querySelector('[data-belief-lens-host]');
-const shadow = () => host().shadowRoot;
+const shadow = () => activeShadow;
 const q = (sel) => shadow().querySelector(sel);
 
-test('mounts a shadow host with a dormant pill; zero API calls until Analyze', async (t) => {
+test('mounts a closed shadow host with a dormant pill; zero API calls until Analyze', async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { client, calls } = makeClient();
   const h = mod.mountOverlay({ detection: { kind: 'article', label: 'Article · 6 min read' }, client, sourceKind: 'article' });
   assert.ok(host(), 'host in document');
-  assert.ok(shadow(), 'open shadow root');
+  assert.equal(host().shadowRoot, null, 'shadow root is closed and unreachable from host page JS');
+  assert.ok(shadow(), 'internal closed shadow root exists');
   assert.match(q('.pill').textContent, /6 min read/);
   assert.equal(q('.panel').hidden, true);
   assert.equal(calls.triage, 0);
   assert.deepEqual(calls.telemetry, [], 'Stage 0 sends nothing before the user interacts');
+  // Untrusted synthetic clicks (isTrusted === false) must not open or trigger API spend.
+  q('.pill').dispatchEvent(Object.assign(new window.Event('click'), { isTrusted: false }));
+  assert.equal(q('.panel').hidden, true, 'untrusted click does not open panel');
   q('.pill').click();
   assert.deepEqual(calls.telemetry, ['pill_shown'], 'pill impression flushed when the panel opens');
+  q('.intro .btn.primary').dispatchEvent(Object.assign(new window.Event('click'), { isTrusted: false }));
+  assert.equal(calls.triage, 0, 'untrusted click does not trigger triage');
   assert.ok(shadow().querySelector('style').textContent.includes('.pill'), 'styles injected');
+  assert.ok(shadow().querySelector('.brand-mark svg'), 'brand SVG built without innerHTML');
+  // Toolbar toggle() re-opens even after dismiss.
+  h.dismiss();
+  h.toggle();
+  assert.equal(q('.panel').hidden, false);
   h.unmount();
   assert.equal(host(), null);
 });

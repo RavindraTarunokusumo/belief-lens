@@ -60,8 +60,21 @@ function main() {
   const str = (v, n = 2000) => (typeof v === 'string' ? v.slice(0, n) : '');
 
   try {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (chrome.runtime?.id && sender.id !== chrome.runtime.id) return undefined;
+      if (!msg || msg.type !== 'togglePanel') return undefined;
+      if (handle && typeof handle.toggle === 'function') {
+        handle.toggle();
+        sendResponse({ ok: true });
+      } else {
+        sendResponse({ ok: false });
+      }
+      return undefined;
+    });
+
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== PANEL_PORT) return;
+      if (chrome.runtime?.id && port.sender?.id !== chrome.runtime.id) return;
       if (panelPort) {
         try {
           panelPort.postMessage({ event: 'superseded' }); // the old panel must not reconnect and fight

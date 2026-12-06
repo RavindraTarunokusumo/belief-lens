@@ -14,16 +14,28 @@ export function isTerminalEvent(name) {
   return name === 'done' || name === 'error' || name === 'health';
 }
 
-/** Returns a clean http(s) URL (origin + path) or the default. */
-export function resolveProxyUrl(raw) {
-  if (typeof raw !== 'string') return DEFAULT_PROXY_URL;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/**
+ * Validates and normalizes a local proxy URL: http(s) on loopback only, no credentials.
+ * Returns normalized origin + path (no trailing slash), or null if rejected.
+ */
+export function parseProxyUrl(raw) {
+  if (typeof raw !== 'string') return null;
   try {
     const u = new URL(raw.trim());
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return DEFAULT_PROXY_URL;
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null;
+    if (!LOOPBACK_HOSTS.has(u.hostname.toLowerCase())) return null;
     return u.origin + u.pathname.replace(/\/+$/, '');
   } catch {
-    return DEFAULT_PROXY_URL;
+    return null;
   }
+}
+
+/** Returns a clean loopback http(s) URL (origin + path) or the default. */
+export function resolveProxyUrl(raw) {
+  return parseProxyUrl(raw) ?? DEFAULT_PROXY_URL;
 }
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

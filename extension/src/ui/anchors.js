@@ -192,10 +192,10 @@ export function clearHighlights(root, module) {
   try {
     const base = root || (typeof document !== 'undefined' ? document : null);
     if (!base) return;
-    const sel = module ? `mark[${MARK_ATTR}="${module}"]` : `mark[${MARK_ATTR}]`;
-    const marks = Array.from(base.querySelectorAll(sel));
+    const marks = Array.from(base.querySelectorAll(`mark[${MARK_ATTR}]`));
     const parents = new Set();
     for (const m of marks.reverse()) {
+      if (module && m.getAttribute(MARK_ATTR) !== module) continue;
       const parent = m.parentNode;
       if (!parent) continue;
       while (m.firstChild) parent.insertBefore(m.firstChild, m);

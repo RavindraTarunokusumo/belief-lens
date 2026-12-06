@@ -1,5 +1,5 @@
 import { getJson } from './sse-client.js';
-import { DEFAULT_PROXY_URL } from './relay.js';
+import { DEFAULT_PROXY_URL, parseProxyUrl } from './relay.js';
 import { ensureFonts } from './ui/fonts.js';
 
 ensureFonts(document);
@@ -21,16 +21,7 @@ function setStatus(msg, kind = '') {
   statusEl.className = kind;
 }
 
-/** Returns the normalized URL or null if not a valid http(s) URL. */
-function parseProxyUrl(raw) {
-  try {
-    const u = new URL(String(raw).trim());
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    return u.origin + u.pathname.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
-}
+const BAD_URL_MSG = 'Enter a valid localhost or 127.0.0.1 http(s) URL without credentials.';
 
 function renderHealth(h) {
   const rows = [
@@ -67,7 +58,7 @@ async function load() {
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = parseProxyUrl(input.value);
-  if (!url) return setStatus('Enter a valid http:// or https:// URL.', 'bad');
+  if (!url) return setStatus(BAD_URL_MSG, 'bad');
   try {
     await chrome.storage.sync.set({ proxyUrl: url });
     input.value = url;
@@ -80,7 +71,7 @@ $('form').addEventListener('submit', async (e) => {
 $('test').addEventListener('click', async () => {
   const url = parseProxyUrl(input.value);
   healthEl.hidden = true;
-  if (!url) return setStatus('Enter a valid http:// or https:// URL.', 'bad');
+  if (!url) return setStatus(BAD_URL_MSG, 'bad');
   setStatus('Testing…');
   try {
     const h = await getJson({ proxyUrl: url, path: '/api/health' });

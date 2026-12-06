@@ -39,8 +39,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true; // async sendResponse
 });
 
+// Toolbar icon click: toggle/open Belief Lens on the active tab, or open Settings if unavailable.
+if (chrome.action && chrome.action.onClicked) {
+  chrome.action.onClicked.addListener((tab) => {
+    const openSettings = () => chrome.runtime.openOptionsPage().catch(() => {});
+    if (!tab || tab.id == null) return openSettings();
+    chrome.tabs.sendMessage(tab.id, { type: 'togglePanel' }, (res) => {
+      if (chrome.runtime.lastError || !res || !res.ok) openSettings();
+    });
+  });
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== PORT_NAME) return;
+  if (chrome.runtime?.id && port.sender?.id !== chrome.runtime.id) return;
   const ac = new AbortController();
   let closed = false;
   let handled = false;

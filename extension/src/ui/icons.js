@@ -45,13 +45,41 @@ const ICONS = {
   'arrow-up-right': arrowUpRight,
 };
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const SAFE_SVG_TAGS = new Set(['svg', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'g']);
+
+/** Build an SVG element from a bundled Phosphor SVG string without using innerHTML. */
+function buildSvgNode(raw) {
+  if (typeof DOMParser === 'function') {
+    const parsed = new DOMParser().parseFromString(raw, 'image/svg+xml');
+    const root = parsed && parsed.documentElement;
+    if (root && root.tagName.toLowerCase() === 'svg' && !parsed.querySelector('parsererror')) {
+      return typeof document.importNode === 'function' ? document.importNode(root, true) : root;
+    }
+  }
+  // Fallback for lightweight DOMs (e.g. linkedom unit tests without global DOMParser).
+  const el = (tag) => (typeof document.createElementNS === 'function' ? document.createElementNS(SVG_NS, tag) : document.createElement(tag));
+  const svg = el('svg');
+  const open = /<svg\b([^>]*)>/i.exec(raw);
+  if (open) {
+    for (const [, k, v] of open[1].matchAll(/([a-zA-Z_:][\w:.-]*)\s*=\s*"([^"]*)"/g)) svg.setAttribute(k, v);
+  }
+  for (const [, tag, attrs] of raw.matchAll(/<([a-zA-Z]+)\b([^>]*?)\s*\/>/g)) {
+    if (!SAFE_SVG_TAGS.has(tag.toLowerCase()) || tag.toLowerCase() === 'svg') continue;
+    const child = el(tag.toLowerCase());
+    for (const [, k, v] of attrs.matchAll(/([a-zA-Z_:][\w:.-]*)\s*=\s*"([^"]*)"/g)) child.setAttribute(k, v);
+    svg.appendChild(child);
+  }
+  return svg;
+}
+
 /** Returns a <span class="icon"> holding the SVG (currentColor). */
 export function icon(name, extraClass = '') {
   const span = document.createElement('span');
   span.className = extraClass ? `icon ${extraClass}` : 'icon';
   span.setAttribute('aria-hidden', 'true');
   const svg = ICONS[name];
-  if (svg) span.innerHTML = svg;
+  if (svg) span.appendChild(buildSvgNode(svg));
   return span;
 }
 

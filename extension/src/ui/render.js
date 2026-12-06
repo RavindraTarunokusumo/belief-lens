@@ -247,7 +247,10 @@ function sourcesBlock(i, it, ctx) {
   const src = ctx.sources;
   if (!ctx.done || !src || !src.enabled) return null;
   const st = src.get(i);
-  const find = () => src.find(i, it);
+  const find = (e) => {
+    if (e && e.isTrusted === false) return;
+    src.find(i, it);
+  };
   if (!st) {
     return h(
       'div',

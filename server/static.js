@@ -43,12 +43,13 @@ export function resolveInside(root, rel) {
 /** Serves GET/HEAD for a mount. Returns true if it handled the request (including 404/403). */
 export function serveStatic(req, res, { root, rel, headers = {} }) {
   const send = (status, type, body) => {
-    res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), ...headers });
+    res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'X-Content-Type-Options': 'nosniff', ...headers });
     res.end(req.method === 'HEAD' ? undefined : body);
   };
   let file = resolveInside(root, rel);
   if (!file) return send(403, 'text/plain; charset=utf-8', 'Forbidden');
   let stat;
+  let realFile;
   try {
     stat = fs.statSync(file);
     if (stat.isDirectory()) {
@@ -56,17 +57,23 @@ export function serveStatic(req, res, { root, rel, headers = {} }) {
       stat = fs.statSync(file);
     }
     if (!stat.isFile()) throw new Error('not a file');
+    const realRoot = fs.realpathSync(root);
+    realFile = fs.realpathSync(file);
+    if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) {
+      return send(403, 'text/plain; charset=utf-8', 'Forbidden');
+    }
   } catch {
     return send(404, 'text/plain; charset=utf-8', 'Not found');
   }
   res.writeHead(200, {
-    'Content-Type': contentTypeFor(file),
+    'Content-Type': contentTypeFor(realFile),
     'Content-Length': stat.size,
     'Cache-Control': 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
     ...headers,
   });
   if (req.method === 'HEAD') return res.end();
-  fs.createReadStream(file)
+  fs.createReadStream(realFile)
     .on('error', () => res.destroy())
     .pipe(res);
 }

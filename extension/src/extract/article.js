@@ -17,28 +17,27 @@ function toIso(s) {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 
-/** Readability HTML -> paragraphs joined by blank lines. */
-export function htmlToParagraphs(doc, html, fallbackText = '') {
-  // Parse in an inert document: assigning innerHTML on an element owned by the live page
-  // would fetch images and fire inline handlers again.
-  const inert = doc.implementation?.createHTMLDocument
-    ? doc.implementation.createHTMLDocument('')
-    : typeof DOMParser !== 'undefined'
-      ? new DOMParser().parseFromString('<!doctype html><body></body>', 'text/html')
-      : doc; // non-browser test DOMs without either API
-  const box = inert.createElement('div');
-  box.innerHTML = html || '';
-  const paras = [];
-  for (const el of box.querySelectorAll(BLOCKS)) {
-    if (el.querySelector(BLOCKS)) continue; // container of other blocks
-    const t = norm(el.textContent);
-    if (t) paras.push(t);
+/** Readability DOM node (or HTML string) -> paragraphs joined by blank lines. */
+export function htmlToParagraphs(doc, content, fallbackText = '') {
+  let box = null;
+  if (content && typeof content === 'object' && typeof content.querySelectorAll === 'function') {
+    box = content;
+  } else if (typeof content === 'string' && content && typeof DOMParser === 'function') {
+    box = new DOMParser().parseFromString(content, 'text/html').body;
   }
-  const fallbackNorm = norm(fallbackText || box.textContent);
+  const paras = [];
+  if (box) {
+    for (const el of box.querySelectorAll(BLOCKS)) {
+      if (el.querySelector(BLOCKS)) continue; // container of other blocks
+      const t = norm(el.textContent);
+      if (t) paras.push(t);
+    }
+  }
+  const fallbackNorm = norm(fallbackText || (box && box.textContent) || '');
   const joinedLen = paras.join(' ').length;
   if (!paras.length || joinedLen < fallbackNorm.length * 0.6) {
     // text lives in div/br markup: split raw text by line breaks
-    const raw = String(fallbackText || box.textContent || '');
+    const raw = String(fallbackText || (box && box.textContent) || '');
     const lines = raw
       .split(/\n+/)
       .map(norm)
@@ -51,7 +50,8 @@ export function htmlToParagraphs(doc, html, fallbackText = '') {
 export function extractArticle(doc = document, { url } = {}) {
   const pageUrl =
     url || doc.defaultView?.location?.href || doc.location?.href || doc.URL || '';
-  const parsed = new Readability(doc.cloneNode(true)).parse();
+  // Use Readability's DOM serializer directly so we never re-parse HTML via innerHTML.
+  const parsed = new Readability(doc.cloneNode(true), { serializer: (el) => el }).parse();
   if (!parsed || !norm(parsed.textContent)) {
     throw new Error('Could not extract readable article text from this page.');
   }

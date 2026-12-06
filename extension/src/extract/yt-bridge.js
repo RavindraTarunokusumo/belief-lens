@@ -8,10 +8,18 @@ let latest = null;
 let started = false;
 const listeners = new Set();
 
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function isSafeCaptionUrl(u) {
   try {
     const url = new URL(u);
-    return url.protocol === 'https:' && /(^|\.)youtube\.com$/.test(url.hostname);
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      /(^|\.)youtube\.com$/.test(url.hostname) &&
+      url.pathname === '/api/timedtext'
+    );
   } catch {
     return false;
   }
@@ -19,7 +27,7 @@ export function isSafeCaptionUrl(u) {
 
 /** Validate/clean a payload posted by the page. Returns null when unusable. */
 export function sanitizeYouTubeData(p) {
-  if (!p || typeof p !== 'object' || typeof p.videoId !== 'string' || !p.videoId) return null;
+  if (!p || typeof p !== 'object' || typeof p.videoId !== 'string' || !VIDEO_ID_RE.test(p.videoId)) return null;
   const str = (v) => (typeof v === 'string' ? v : '');
   const tracks = Array.isArray(p.captionTracks) ? p.captionTracks : [];
   return {

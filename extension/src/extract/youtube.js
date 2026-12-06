@@ -204,7 +204,7 @@ export async function extractYouTube({
   const title = data.title || clean(doc.title).replace(/\s*-\s*YouTube$/, '');
   return {
     kind: 'video',
-    url: `https://www.youtube.com/watch?v=${data.videoId}`,
+    url: `https://www.youtube.com/watch?v=${encodeURIComponent(data.videoId)}`,
     title,
     siteName: 'YouTube',
     byline: data.author || '',

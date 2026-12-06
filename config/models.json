@@ -7,7 +7,12 @@
       "reasoning": { "effort": "high" },
       "maxTokens": 8000
     },
-    "low": { "model": "openai/gpt-6-luna", "label": "Low tier (fast)" }
+    "low": {
+      "model": "openai/gpt-6.1-terra",
+      "label": "Low tier (medium reasoning)",
+      "reasoning": { "effort": "medium" },
+      "maxTokens": 4000
+    }
   },
   "defaults": {
     "temperature": 0.2,
@@ -37,7 +42,7 @@
   "limits": {
     "triageMaxChars": 6000,
     "moduleMaxChars": 120000,
-    "maxTokens": { "triage": 1000, "module": 2000 }
+    "maxTokens": { "triage": 2000, "module": 2000 }
   },
   "caching": {
     "$comment": "Source text is sent as a byte-identical system-message prefix for every module call. explicit=true also adds an OpenRouter cache_control breakpoint on that block.",
@@ -56,7 +61,7 @@
     "engine": "exa",
     "maxResults": 5,
     "maxShown": 3,
-    "maxTokens": 800,
+    "maxTokens": 2000,
     "cacheSize": 500
   },
   "budget": {

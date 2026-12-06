@@ -55,7 +55,7 @@
     <form class="card" id="form" novalidate>
       <label for="proxyUrl">Proxy URL</label>
       <input id="proxyUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8787" />
-      <p class="hint">Default <code>http://127.0.0.1:8787</code>. Only localhost / 127.0.0.1 addresses are pre-approved by the extension.</p>
+      <p class="hint">Default <code>http://127.0.0.1:8787</code>. Restricted to loopback addresses (<code>127.0.0.1</code>, <code>localhost</code>, <code>[::1]</code>) so page text never leaves your machine for an unapproved host.</p>
       <div class="row">
         <button class="primary" type="submit">Save</button>
         <button type="button" id="test">Test connection</button>

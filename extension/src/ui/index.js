@@ -275,12 +275,32 @@ export function mountOverlay({
     }
   }
 
+  // Reject untrusted programmatic clicks (isTrusted === false in browsers) to stop host-page clickjacking.
+  const onTrusted = (fn) => (e) => {
+    if (e && e.isTrusted === false) return;
+    fn(e);
+  };
+
+  function createBrandSvg() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const mk = (tag, attrs) => {
+      const node = typeof document.createElementNS === 'function' ? document.createElementNS(ns, tag) : document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      return node;
+    };
+    const svg = mk('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+    svg.appendChild(mk('circle', { cx: '7', cy: '7', r: '5' }));
+    svg.appendChild(mk('path', { d: 'M10.8 10.8 14.5 14.5' }));
+    return svg;
+  }
+
   // ---------- static DOM ----------
   ensureFonts(document);
   const host = document.createElement('div');
   host.setAttribute(HOST_ATTR, '1');
   host.setAttribute('style', embedded ? HOST_EMBEDDED_STYLE : HOST_STYLE);
-  const shadow = host.attachShadow({ mode: 'open' });
+  // Closed Shadow DOM prevents host-page JavaScript from reading/modifying overlay UI or clicking paid actions.
+  const shadow = host.attachShadow({ mode: 'closed' });
   const styleEl = document.createElement('style');
   styleEl.textContent = css;
   shadow.appendChild(styleEl);
@@ -293,20 +313,17 @@ export function mountOverlay({
   const pillLabel = h('span', { class: 'pill-label' });
   const pillBtn = h(
     'button',
-    { class: 'pill', type: 'button', 'aria-expanded': 'false', onclick: () => showPanel(true) },
+    { class: 'pill', type: 'button', 'aria-expanded': 'false', onclick: onTrusted(() => showPanel(true)) },
     pillIconHolder,
     pillLabel,
     h('span', { class: 'pill-dot', 'aria-hidden': 'true' }),
   );
 
   // panel header
-  const brandMark = h('span', { class: 'brand-mark', 'aria-hidden': 'true' });
-  brandMark.innerHTML =
-    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
-    '<circle cx="7" cy="7" r="5"/><path d="M10.8 10.8 14.5 14.5"/></svg>';
-  const dockBtn = h('button', { class: 'icon-btn dock', type: 'button', 'aria-pressed': 'false', onclick: () => toggleDock() });
-  const minBtn = h('button', { class: 'icon-btn min', type: 'button', title: 'Minimize', 'aria-label': 'Minimize Belief Lens', onclick: () => minimize() }, icon('minus'));
-  const closeBtn = h('button', { class: 'icon-btn close', type: 'button', title: 'Close', 'aria-label': 'Close Belief Lens', onclick: () => closeAll() }, icon('x'));
+  const brandMark = h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, createBrandSvg());
+  const dockBtn = h('button', { class: 'icon-btn dock', type: 'button', 'aria-pressed': 'false', onclick: onTrusted(() => toggleDock()) });
+  const minBtn = h('button', { class: 'icon-btn min', type: 'button', title: 'Minimize', 'aria-label': 'Minimize Belief Lens', onclick: onTrusted(() => minimize()) }, icon('minus'));
+  const closeBtn = h('button', { class: 'icon-btn close', type: 'button', title: 'Close', 'aria-label': 'Close Belief Lens', onclick: onTrusted(() => closeAll()) }, icon('x'));
   const header = h(
     'header',
     { class: 'panel-head' },
@@ -318,7 +335,7 @@ export function mountOverlay({
   const introKicker = h('span', { class: 'tag grey kicker', style: '--i:0' });
   const analyzeBtn = h(
     'button',
-    { class: 'btn primary big cta', type: 'button', style: '--i:3', onclick: () => startTriage() },
+    { class: 'btn primary big cta', type: 'button', style: '--i:3', onclick: onTrusted(() => startTriage()) },
     h('span', { text: 'Analyze page' }),
   );
   const intro = h(
@@ -335,7 +352,7 @@ export function mountOverlay({
   const triageCard = h('section', { class: 'card', hidden: true, 'aria-live': 'polite' });
 
   // control bar: Run All + one fixed-height status line (no hover-swapped copy, so the bar never jumps)
-  const runAllBtn = h('button', { class: 'btn primary run-all', type: 'button', onclick: () => runAll() });
+  const runAllBtn = h('button', { class: 'btn primary run-all', type: 'button', onclick: onTrusted(() => runAll()) });
   const sugEl = h('p', { class: 'ctl-note' });
   const railFill = h('span', { class: 'rail-fill' });
   const countEl = h('output', { class: 'count' });
@@ -351,7 +368,7 @@ export function mountOverlay({
     const subEl = h('span', { class: 'drawer-sub' });
     const toggle = h(
       'button',
-      { class: 'drawer-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => onRowClick(m.id) },
+      { class: 'drawer-toggle', type: 'button', 'aria-expanded': 'false', onclick: onTrusted(() => onRowClick(m.id)) },
       h('span', { class: 'mod-ico', 'aria-hidden': 'true' }, icon(m.icon), h('span', { class: 'ring' })),
       h('span', { class: 'drawer-main' }, h('span', { class: 'drawer-title' }, h('span', { class: 't', text: m.label }), tierSlot), subEl),
       statusEl,
@@ -887,7 +904,7 @@ export function mountOverlay({
         'div',
         { class: 'err-text' },
         h('span', { text: errorText(err) }),
-        h('button', { class: 'btn ghost', type: 'button', onclick: onRetry }, icon('arrow-clockwise'), h('span', { text: 'Retry' })),
+        h('button', { class: 'btn ghost', type: 'button', onclick: onTrusted(onRetry) }, icon('arrow-clockwise'), h('span', { text: 'Retry' })),
       ),
     );
   }
@@ -1193,12 +1210,27 @@ export function mountOverlay({
     safe(renderView);
   });
 
+  function toggle() {
+    if (!alive || embedded) return;
+    if (dismissed) {
+      dismissed = false;
+      host.setAttribute('style', HOST_STYLE);
+      showPanel(true);
+      return;
+    }
+    if (native) return;
+    showPanel(view !== 'panel');
+  }
+
   return {
     unmount,
     update,
     restore,
     dismiss,
+    toggle,
     exportState,
+    /** Internal handle to the closed shadow root (unreachable from host page JS; used by unit tests). */
+    shadow,
     /** Floating mode: Chrome's side panel took over (e.g. opened from the toolbar). */
     hideForPanel: () => {
       if (!embedded && alive) enterNative();

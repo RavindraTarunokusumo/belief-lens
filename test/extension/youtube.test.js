@@ -227,6 +227,9 @@ test('bridge sanitization drops unsafe caption URLs and bad payloads', () => {
   });
   assert.equal(d.captionTracks.length, 1);
   assert.equal(d.lengthSeconds, 90);
+  assert.equal(sanitizeYouTubeData({ videoId: 'bad/id?x=1' }), null);
   assert.ok(isSafeCaptionUrl('https://www.youtube.com/api/timedtext'));
-  assert.ok(!isSafeCaptionUrl('https://youtube.com.evil.example/x'));
+  assert.ok(!isSafeCaptionUrl('https://www.youtube.com/watch?v=abc'));
+  assert.ok(!isSafeCaptionUrl('https://user:pass@www.youtube.com/api/timedtext'));
+  assert.ok(!isSafeCaptionUrl('https://youtube.com.evil.example/api/timedtext'));
 });

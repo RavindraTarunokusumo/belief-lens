@@ -48,8 +48,12 @@ test('validateMessage maps accepted messages to fixed paths', () => {
   );
 });
 
-test('resolveProxyUrl normalizes and falls back to default', () => {
+test('resolveProxyUrl normalizes loopback URLs and rejects remote hosts or credentials', () => {
   assert.equal(resolveProxyUrl('http://localhost:9000/'), 'http://localhost:9000');
+  assert.equal(resolveProxyUrl('http://127.0.0.1:8787/'), 'http://127.0.0.1:8787');
+  assert.equal(resolveProxyUrl('http://[::1]:8787/'), 'http://[::1]:8787');
+  assert.equal(resolveProxyUrl('https://evil.example.com/proxy'), DEFAULT_PROXY_URL);
+  assert.equal(resolveProxyUrl('http://user:pass@127.0.0.1:8787'), DEFAULT_PROXY_URL);
   assert.equal(resolveProxyUrl('javascript:alert(1)'), DEFAULT_PROXY_URL);
   assert.equal(resolveProxyUrl('nonsense'), DEFAULT_PROXY_URL);
   assert.equal(resolveProxyUrl(undefined), DEFAULT_PROXY_URL);
